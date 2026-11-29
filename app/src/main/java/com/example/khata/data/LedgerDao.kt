@@ -1,0 +1,57 @@
+package com.example.khata.data
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface LedgerDao {
+    @Insert suspend fun insertParty(p: Party): Long
+    @Insert suspend fun insertTxn(t: Txn): Long
+    @Insert suspend fun insertCash(c: CashEntry): Long
+    @Delete suspend fun deleteTxn(t: Txn)
+    @Update suspend fun updateTxn(t: Txn)
+
+    @Query("UPDATE parties SET name = :name, phone = :phone WHERE id = :id")
+    suspend fun updatePartyInfo(id: Long, name: String, phone: String?)
+
+    // লেনদেনগুলো ForeignKey.CASCADE এ নিজে মুছে যায়
+    @Query("DELETE FROM parties WHERE id = :id")
+    suspend fun deleteParty(id: Long)
+
+    // GAVE (দিলাম) = আপনি পাবেন (+), GOT (পেলাম) = কমবে (-)
+    @Query("""
+        SELECT p.id, p.name, p.phone, p.isSupplier,
+        COALESCE(SUM(CASE WHEN t.type = 'GAVE' THEN t.amount
+                          WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance
+        FROM parties p LEFT JOIN transactions t ON t.partyId = p.id
+        WHERE p.isSupplier = :supplier
+        GROUP BY p.id ORDER BY p.name
+    """)
+    fun partiesWithBalance(supplier: Boolean): Flow<List<PartyWithBalance>>
+
+    @Query("SELECT * FROM transactions WHERE partyId = :id ORDER BY date DESC")
+    fun txnsFor(id: Long): Flow<List<Txn>>
+
+    @Query("SELECT * FROM cash_entries WHERE date BETWEEN :from AND :to ORDER BY date DESC")
+    fun cashBetween(from: Long, to: Long): Flow<List<CashEntry>>
+
+    @Query("""
+        SELECT p.id, p.name, p.phone, p.isSupplier,
+        COALESCE(SUM(CASE WHEN t.type = 'GAVE' THEN t.amount
+                          WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance
+        FROM parties p LEFT JOIN transactions t ON t.partyId = p.id
+        WHERE p.id = :id GROUP BY p.id
+    """)
+    fun partyWithBalance(id: Long): Flow<PartyWithBalance?>
+
+    // ব্যাকআপ / রিস্টোর
+    @Query("SELECT * FROM parties") suspend fun allParties(): List<Party>
+    @Query("SELECT * FROM transactions") suspend fun allTxns(): List<Txn>
+    @Query("SELECT * FROM cash_entries") suspend fun allCash(): List<CashEntry>
+    @Query("DELETE FROM transactions") suspend fun clearTxns()
+    @Query("DELETE FROM parties") suspend fun clearParties()
+    @Query("DELETE FROM cash_entries") suspend fun clearCash()
+    @Insert suspend fun insertParties(l: List<Party>)
+    @Insert suspend fun insertTxns(l: List<Txn>)
+    @Insert suspend fun insertCashes(l: List<CashEntry>)
+}

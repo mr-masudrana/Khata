@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# গোপন ফাইল — কখনো commit করবেন না
+*.jks
+*.keystore
+app/google-services.json
