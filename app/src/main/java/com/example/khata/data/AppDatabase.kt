@@ -1,6 +1,8 @@
 package com.example.khata.data
 
 import android.content.Context
+import com.google.firebase.auth.FirebaseAuth
+import java.io.File
 import androidx.room.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -19,20 +21,71 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         private const val PLAIN_NAME = "khata.db"        // আগের সংস্করণের এনক্রিপশনহীন ডাটাবেস
-        const val ENC_NAME = "khata_enc.db"              // এখনকার SQLCipher ডাটাবেস
-        @Volatile private var inst: AppDatabase? = null
+        private const val LEGACY_ENC_NAME = "khata_enc.db"   // অ্যাকাউন্ট চালুর আগের এনক্রিপ্টেড ডাটাবেস (একটাই ছিল)
+        const val ENC_PREFIX = "khata_enc"               // এখন প্রতি অ্যাকাউন্টের আলাদা ফাইল: khata_enc_<uid>.db
+        private val cache = HashMap<String, AppDatabase>()
 
-        fun get(ctx: Context): AppDatabase = inst ?: synchronized(this) {
-            inst ?: create(ctx.applicationContext).also { inst = it }
+        /** বন্ধ/মোছার পর বাড়ে — ViewModel-এর কী-তে মিশিয়ে পুরনো (বন্ধ) ডাটাবেসের ViewModel এড়ানো হয় */
+        @Volatile var generation: Int = 0
+            private set
+
+        private fun fileName(uid: String) = "${ENC_PREFIX}_${uid.replace(Regex("[^A-Za-z0-9_-]"), "_")}.db"
+
+        /** এখন লগইন থাকা অ্যাকাউন্টের ডাটাবেস */
+        fun get(ctx: Context): AppDatabase {
+            val uid = FirebaseAuth.getInstance().currentUser?.uid ?: error("আগে লগইন করুন")
+            return forUser(ctx, uid)
         }
 
-        private fun create(app: Context): AppDatabase {
+        fun forUser(ctx: Context, uid: String): AppDatabase = synchronized(this) {
+            cache.getOrPut(uid) { create(ctx.applicationContext, uid) }
+        }
+
+        private fun create(app: Context, uid: String): AppDatabase {
             System.loadLibrary("sqlcipher")
-            val db = Room.databaseBuilder(app, AppDatabase::class.java, ENC_NAME)
+            val name = fileName(uid)
+            claimLegacy(app, name)
+            val db = Room.databaseBuilder(app, AppDatabase::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(DbKey.passphrase(app)))
                 .build()
             migratePlainIfAny(app, db)
             return db
+        }
+
+        /**
+         * অ্যাকাউন্ট-ব্যবস্থার আগের একক ডাটাবেস থাকলে প্রথম যে অ্যাকাউন্টে লগইন হয় সে-ই সেটা পায় (ফাইল সরিয়ে, কপি নয়)।
+         * এতে পুরনো ইউজারের হিসাব হারায় না।
+         */
+        private fun claimLegacy(app: Context, target: String) {
+            val legacy = app.getDatabasePath(LEGACY_ENC_NAME)
+            val dest = app.getDatabasePath(target)
+            if (!legacy.exists() || dest.exists()) return
+            if (!legacy.renameTo(dest)) return
+            for (suffix in listOf("-wal", "-shm", "-journal")) {
+                val f = File(legacy.path + suffix)
+                if (f.exists()) f.renameTo(File(dest.path + suffix))
+            }
+        }
+
+        fun closeAll() {
+            synchronized(this) {
+                cache.values.forEach { runCatching { it.close() } }
+                cache.clear()
+                generation++
+            }
+        }
+
+        /** সব অ্যাকাউন্টের এনক্রিপ্টেড লোকাল ডাটাবেস মোছে (Keystore কী নষ্ট হলে) */
+        fun deleteEncrypted(ctx: Context) {
+            val app = ctx.applicationContext
+            closeAll()
+            app.databaseList().filter { it.startsWith(ENC_PREFIX) }.forEach { app.deleteDatabase(it) }
+        }
+
+        /** পিন-ভুলে-যাওয়ার রিসেট: এই ফোনের সব লোকাল হিসাব (সব অ্যাকাউন্টের) মোছে */
+        fun deleteAllLocal(ctx: Context) {
+            deleteEncrypted(ctx)
+            ctx.applicationContext.deleteDatabase(PLAIN_NAME)
         }
 
         /**

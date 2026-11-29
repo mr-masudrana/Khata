@@ -18,6 +18,9 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     val suppliers = dao.partiesWithBalance(true)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val recentTxns = dao.allTxnsWithParty()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun party(id: Long) = dao.partyWithBalance(id)
     fun txns(id: Long) = dao.txnsFor(id)
 
@@ -55,4 +58,8 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     fun addCash(isSale: Boolean, amount: Long, note: String?) = viewModelScope.launch {
         dao.insertCash(CashEntry(isSale = isSale, amount = amount, note = note?.ifBlank { null }))
     }
+
+    // হোম ও লেনদেন ট্যাব একই প্রবাহ ব্যবহার করে
+    val todayCashState = todayCash()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }

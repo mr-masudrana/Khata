@@ -38,9 +38,7 @@ fun SecurityScreen(store: PinStore, activity: FragmentActivity, onBack: () -> Un
         TopAppBar(
             title = { Text("নিরাপত্তা") },
             navigationIcon = {
-                TextButton(onClick = { if (mode == Mode.IDLE) onBack() else { mode = Mode.IDLE; error = null } }) {
-                    Text(if (mode == Mode.IDLE) "পিছনে" else "বাতিল")
-                }
+                BackButton { if (mode == Mode.IDLE) onBack() else { mode = Mode.IDLE; error = null } }
             }
         )
     }) { pad ->

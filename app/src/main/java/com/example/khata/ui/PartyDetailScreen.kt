@@ -7,14 +7,22 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.khata.data.*
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +51,7 @@ fun PartyDetailScreen(
     var editing by remember { mutableStateOf<Txn?>(null) }
     var editingParty by remember { mutableStateOf(false) }
     var deletingParty by remember { mutableStateOf(false) }
-    val fmt = remember { SimpleDateFormat("dd/MM/yyyy", Locale("bn")) }
+    val groups = remember(txns) { txns.groupBy { dayLabel(it.date) } }
 
     fun sendReminder(p: PartyWithBalance, phone: String) {
         val msg = "আসসালামু আলাইকুম ${p.name}, আপনার কাছে আমার ৳${abs(p.balance).bn()} বাকি আছে। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।"
@@ -54,73 +62,167 @@ fun PartyDetailScreen(
         }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(party?.name ?: "") },
-            navigationIcon = { TextButton(onClick = onBack) { Text("পিছনে") } },
-            actions = {
-                if (party != null) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            // PDF তৈরি মেইন থ্রেডের বাইরে
-                            val f = withContext(Dispatchers.IO) { PdfReport.partyStatement(ctx, party, txns) }
-                            PdfReport.share(ctx, f)
-                        }
-                    }) { Text("PDF") }
+    fun dial(phone: String) {
+        try { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) }
+        catch (e: ActivityNotFoundException) {
+            Toast.makeText(ctx, "কল করার অ্যাপ পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
+        }
+    }
 
-                    var menu by remember { mutableStateOf(false) }
-                    Box {
-                        TextButton(onClick = { menu = true }) { Text("আরও") }
-                        DropdownMenu(menu, { menu = false }) {
-                            val phone = party.phone
-                            if (phone != null && party.balance > 0) {
-                                DropdownMenuItem(text = { Text("এসএমএস রিমাইন্ডার") },
-                                    onClick = { menu = false; sendReminder(party, phone) })
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text(party?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { BackButton(onBack) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                actions = {
+                    if (party != null) {
+                        IconButton(onClick = {
+                            scope.launch {
+                                // PDF তৈরি মেইন থ্রেডের বাইরে
+                                val f = withContext(Dispatchers.IO) { PdfReport.partyStatement(ctx, party, txns) }
+                                PdfReport.share(ctx, f)
                             }
-                            DropdownMenuItem(text = { Text("নাম/ফোন বদলান") },
-                                onClick = { menu = false; editingParty = true })
-                            DropdownMenuItem(text = { Text("খাতা মুছুন", color = Red) },
-                                onClick = { menu = false; deletingParty = true })
+                        }) { Icon(Icons.Default.Share, contentDescription = "PDF শেয়ার") }
+
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "আরও") }
+                            DropdownMenu(menu, { menu = false }) {
+                                val phone = party.phone
+                                if (phone != null && party.balance > 0) {
+                                    DropdownMenuItem(text = { Text("এসএমএস রিমাইন্ডার") },
+                                        onClick = { menu = false; sendReminder(party, phone) })
+                                }
+                                DropdownMenuItem(text = { Text("নাম/ফোন বদলান") },
+                                    onClick = { menu = false; editingParty = true })
+                                DropdownMenuItem(text = { Text("খাতা মুছুন", color = Red) },
+                                    onClick = { menu = false; deletingParty = true })
+                            }
+                        }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        { dialogType = TxType.GAVE },
+                        Modifier.weight(1f).height(52.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = Color.White)
+                    ) { Text("দিলাম", fontWeight = FontWeight.Bold) }
+                    Button(
+                        { dialogType = TxType.GOT },
+                        Modifier.weight(1f).height(52.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.White)
+                    ) { Text("পেলাম", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+    ) { pad ->
+        LazyColumn(
+            Modifier.padding(pad).fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // ব্যালান্স কার্ড
+            item {
+                val b = party?.balance ?: 0L
+                val tint = when {
+                    b > 0 -> Green
+                    b < 0 -> Red
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                KCard {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Avatar(party?.name ?: "?", 64.dp)
+                        Spacer(Modifier.height(10.dp))
+                        Text(party?.name ?: "", style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        party?.phone?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            when { b > 0 -> "আপনি পাবেন"; b < 0 -> "আপনি দেবেন"; else -> "হিসাব মিটে গেছে" },
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(abs(b).taka(), color = tint, style = MaterialTheme.typography.headlineLarge)
+                        val phone = party?.phone
+                        if (party != null && phone != null) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { dial(phone) }, shape = MaterialTheme.shapes.small) {
+                                    Icon(Icons.Default.Phone, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("কল")
+                                }
+                                if (b > 0) {
+                                    OutlinedButton(onClick = { sendReminder(party, phone) }, shape = MaterialTheme.shapes.small) {
+                                        Text("এসএমএস রিমাইন্ডার")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        )
-    }, bottomBar = {
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button({ dialogType = TxType.GAVE }, Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("দিলাম") }
-            Button({ dialogType = TxType.GOT }, Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("পেলাম") }
-        }
-    }) { pad ->
-        Column(Modifier.padding(pad)) {
-            val b = party?.balance ?: 0L
-            Text(
-                if (b >= 0) "আপনি পাবেন ৳ ${b.bn()}" else "আপনি দেবেন ৳ ${abs(b).bn()}",
-                color = if (b >= 0) Green else Red,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(16.dp)
-            )
-            if (txns.isNotEmpty()) {
-                Text("সম্পাদনা করতে লেনদেনে ট্যাপ করুন", style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+
+            if (txns.isEmpty()) {
+                item {
+                    EmptyState(Icons.Default.Info, "এখনো কোনো লেনদেন নেই",
+                        "নিচের \"দিলাম\" বা \"পেলাম\" চেপে প্রথম লেনদেন লিখুন")
+                }
+            } else {
+                item {
+                    Column(Modifier.padding(start = 4.dp, top = 6.dp)) {
+                        Text("লেনদেনসমূহ (${txns.size.toLong().bn()})", style = MaterialTheme.typography.titleMedium)
+                        Text("সম্পাদনা করতে লেনদেনে ট্যাপ করুন", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
-            HorizontalDivider()
-            LazyColumn {
-                items(txns, key = { it.id }) { t ->
-                    ListItem(
-                        modifier = Modifier.clickable { editing = t },
-                        headlineContent = { Text(if (t.type == TxType.GAVE) "দিলাম" else "পেলাম") },
-                        supportingContent = { Text(listOfNotNull(fmt.format(Date(t.date)), t.note).joinToString(" • ")) },
-                        trailingContent = {
-                            Row {
-                                Text("৳ ${t.amount.bn()}", color = if (t.type == TxType.GAVE) Red else Green)
-                                TextButton(onClick = { deleting = t }) { Text("মুছুন", color = Color.Gray) }
+
+            groups.forEach { (label, list) ->
+                item(key = label) {
+                    Column {
+                        Text(label, style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                        KCard {
+                            list.forEachIndexed { i, t ->
+                                if (i > 0) RowDivider(16.dp)
+                                val tint = if (t.type == TxType.GAVE) Red else Green
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { editing = t }
+                                        .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Pill(if (t.type == TxType.GAVE) "দিলাম" else "পেলাম", tint)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(timeLabel(t.date), style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        t.note?.let { Text(it, Modifier.padding(top = 4.dp)) }
+                                    }
+                                    Text(t.amount.taka(), color = tint, fontWeight = FontWeight.Bold)
+                                    IconButton(onClick = { deleting = t }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "মুছুন",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
                         }
-                    )
-                    HorizontalDivider()
+                    }
                 }
             }
         }

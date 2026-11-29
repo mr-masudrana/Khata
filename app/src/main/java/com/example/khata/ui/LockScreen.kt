@@ -125,12 +125,12 @@ fun LockScreen(store: PinStore, activity: FragmentActivity, onUnlocked: () -> Un
         AlertDialog(
             onDismissRequest = { forgot = false },
             title = { Text("পিন ভুলে গেছেন?") },
-            text = { Text("পিন ফেরত আনার উপায় নেই। এই ফোনের সব হিসাব মুছে ফেলে লক বন্ধ করা যাবে। তারপর আবার Gmail দিয়ে লগইন করে ক্লাউড ব্যাকআপ থেকে হিসাব ফিরিয়ে আনতে পারবেন (ব্যাকআপ নেওয়া থাকলে)।") },
+            text = { Text("পিন ফেরত আনার উপায় নেই। এই ফোনের সব অ্যাকাউন্টের লোকাল হিসাব মুছে ফেলে লক বন্ধ করা যাবে। তারপর আবার লগইন করে ক্লাউড ব্যাকআপ থেকে হিসাব ফিরিয়ে আনতে পারবেন (ব্যাকআপ নেওয়া থাকলে)।") },
             confirmButton = {
                 TextButton(onClick = {
                     forgot = false
                     scope.launch {
-                        withContext(Dispatchers.IO) { AppDatabase.get(activity).clearAllTables() }
+                        withContext(Dispatchers.IO) { AppDatabase.deleteAllLocal(activity) }
                         runCatching { GoogleAuth.signOut(activity) }   // অন্যে যেন ক্লাউড ব্যাকআপে ঢুকতে না পারে
                         store.disable()
                         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

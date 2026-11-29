@@ -35,7 +35,7 @@ object DbKey {
 
     private fun fresh(ctx: Context, prefs: android.content.SharedPreferences): ByteArray {
         // কী নেই/নষ্ট হলে পুরনো এনক্রিপ্টেড ফাইল আর খোলা সম্ভব নয় — মুছে নতুন করে শুরু (ক্লাউড ব্যাকআপ থেকে ফেরানো যাবে)
-        ctx.deleteDatabase(AppDatabase.ENC_NAME)
+        AppDatabase.deleteEncrypted(ctx)
         val pass = ByteArray(32).also { SecureRandom().nextBytes(it) }
             .joinToString("") { "%02x".format(it) }.toByteArray()
         val c = Cipher.getInstance("AES/GCM/NoPadding")

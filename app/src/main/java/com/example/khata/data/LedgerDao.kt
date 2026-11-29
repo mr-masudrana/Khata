@@ -32,6 +32,15 @@ interface LedgerDao {
     @Query("SELECT * FROM transactions WHERE partyId = :id ORDER BY date DESC")
     fun txnsFor(id: Long): Flow<List<Txn>>
 
+    // লেনদেন ট্যাব ও হোমের "সাম্প্রতিক লেনদেন" — সব পার্টির মিলিয়ে, নতুন আগে
+    @Query("""
+        SELECT t.id AS id, t.partyId AS partyId, t.type AS type, t.amount AS amount,
+               t.note AS note, t.date AS date, p.name AS partyName, p.isSupplier AS isSupplier
+        FROM transactions t INNER JOIN parties p ON p.id = t.partyId
+        ORDER BY t.date DESC, t.id DESC LIMIT 500
+    """)
+    fun allTxnsWithParty(): Flow<List<TxnWithParty>>
+
     @Query("SELECT * FROM cash_entries WHERE date BETWEEN :from AND :to ORDER BY date DESC")
     fun cashBetween(from: Long, to: Long): Flow<List<CashEntry>>
 

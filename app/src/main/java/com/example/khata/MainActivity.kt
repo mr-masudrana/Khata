@@ -5,16 +5,20 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.rememberNavController
 import com.example.khata.data.PinStore
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.example.khata.ui.AppNav
+import com.example.khata.ui.AuthScreen
+import com.example.khata.ui.KhataTheme
 import com.example.khata.ui.LockScreen
 
 // BiometricPrompt এর জন্য ComponentActivity নয়, FragmentActivity লাগে
@@ -23,24 +27,41 @@ class MainActivity : FragmentActivity() {
     private var locked by mutableStateOf(false)
     private var stoppedAt = 0L
 
+    // লগইন অবস্থা — লগআউট/লগইন হলে Firebase এই listener-কে জানায়, UI নিজে বদলায়
+    private var user by mutableStateOf<FirebaseUser?>(null)
+    private val authListener = FirebaseAuth.AuthStateListener { user = it.currentUser }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = PinStore(this)
+        user = FirebaseAuth.getInstance().currentUser
+        FirebaseAuth.getInstance().addAuthStateListener(authListener)
         // স্ক্রিন ঘোরানো/ডার্ক মোড বদলের মতো কনফিগ-বদলে আনলক অবস্থা ধরে রাখা হয়।
         // নতুন চালু বা প্রসেস মরে যাওয়ার পর (savedInstanceState-এ true থাকে) লক থাকে।
         locked = store.isEnabled && (savedInstanceState?.getBoolean(KEY_LOCKED, true) ?: true)
         if (store.isEnabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 
         setContent {
-            MaterialTheme {
-                val nav = rememberNavController()   // লক হলেও পাতার অবস্থা হারাবে না
-                if (locked) {
-                    LockScreen(store, this@MainActivity) { locked = false }
-                } else {
-                    Surface(Modifier.fillMaxSize()) { AppNav(nav) }
+            KhataTheme {
+                val u = user
+                // অ্যাকাউন্ট বদলালে নেভিগেশন/স্টেট নতুন করে শুরু — আগের অ্যাকাউন্টের পাতা থেকে যায় না
+                key(u?.uid) {
+                    val nav = rememberNavController()   // লক হলেও পাতার অবস্থা হারাবে না
+                    if (locked) {
+                        LockScreen(store, this@MainActivity) { locked = false }
+                    } else if (u == null) {
+                        AuthScreen()   // লগইন ছাড়া অ্যাপে ঢোকা যায় না
+                    } else {
+                        Surface(Modifier.fillMaxSize()) { AppNav(nav, u.uid) }
+                    }
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        FirebaseAuth.getInstance().removeAuthStateListener(authListener)
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

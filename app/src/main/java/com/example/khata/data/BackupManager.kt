@@ -1,5 +1,6 @@
 package com.example.khata.data
 
+import android.util.Base64
 import androidx.room.withTransaction
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -12,6 +13,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 object BackupManager {
     private const val CHUNK = 250_000          // Base64 (ASCII) অক্ষর; Firestore ডকুমেন্ট ১MB সীমার অনেক নিচে
@@ -69,9 +74,31 @@ object BackupManager {
         }
     }
 
-    /** ডাটা পাসফ্রেজ দিয়ে এনক্রিপ্ট হয়ে যায়; পাসফ্রেজ ছাড়া ক্লাউডের ডাটা পড়া যায় না */
-    suspend fun upload(db: AppDatabase, pass: CharArray) {
-        val parts = withContext(Dispatchers.Default) { BackupCrypto.encrypt(export(db), pass).chunked(CHUNK) }
+    /** পুরনো পাসফ্রেজ-এনক্রিপ্টেড ব্যাকআপ ফেরাতে পুরনো পাসফ্রেজ লাগে */
+    class NeedsPassphrase : Exception("এটি আগের পাসফ্রেজ দিয়ে তালাবদ্ধ পুরনো ব্যাকআপ। নিচে আগের পাসফ্রেজ লিখে আবার চেষ্টা করুন")
+
+    class Head(val updatedAt: Long?, val legacyEncrypted: Boolean)
+
+    private const val PLAIN_PREFIX = "z1:"
+
+    // GZIP + Base64: ছোট হয়, ASCII থাকে (Firestore-এর আকার-সীমা নিরাপদ)
+    private fun pack(json: String): String {
+        val bos = ByteArrayOutputStream()
+        GZIPOutputStream(bos).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        return PLAIN_PREFIX + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun unpack(data: String): String {
+        val bytes = Base64.decode(data.removePrefix(PLAIN_PREFIX), Base64.NO_WRAP)
+        return GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    /**
+     * অ্যাকাউন্টের (uid) নিচে ব্যাকআপ রাখা হয়; Firestore নিয়মে শুধু ওই অ্যাকাউন্টই পড়তে/লিখতে পারে।
+     * আলাদা কোনো কী/পাসফ্রেজ লাগে না।
+     */
+    suspend fun upload(db: AppDatabase) {
+        val parts = withContext(Dispatchers.Default) { pack(export(db)).chunked(CHUNK) }
         require(parts.size <= MAX_CHUNKS) { "ব্যাকআপ অনেক বড় (সীমা প্রায় ৭ MB)" }
         val doc = doc()
         val fs = FirebaseFirestore.getInstance()
@@ -80,30 +107,44 @@ object BackupManager {
             val batch = fs.batch()
             old.documents.forEach { batch.delete(it.reference) }
             parts.forEachIndexed { i, p -> batch.set(doc.collection("chunks").document("c$i"), mapOf("i" to i, "data" to p)) }
-            batch.set(doc, mapOf("count" to parts.size, "enc" to 1, "updatedAt" to System.currentTimeMillis()))
+            batch.set(doc, mapOf("count" to parts.size, "enc" to 0, "fmt" to "z1", "updatedAt" to System.currentTimeMillis()))
             batch.commit().await()
         }
     }
 
-    suspend fun download(db: AppDatabase, pass: CharArray) {
+    /** oldPass: শুধু আগের (পাসফ্রেজ-এনক্রিপ্টেড) ব্যাকআপ ফেরাতে লাগে */
+    suspend fun download(db: AppDatabase, oldPass: CharArray? = null) {
         val doc = doc()
         val data = net {
             val head = doc.get(Source.SERVER).await()
-            if (!head.exists()) error("কোনো ব্যাকআপ পাওয়া যায়নি")
+            if (!head.exists()) error("এই অ্যাকাউন্টে কোনো ব্যাকআপ পাওয়া যায়নি")
             val count = head.getLong("count")?.toInt() ?: error("ব্যাকআপ নষ্ট")
             val chunks = doc.collection("chunks").orderBy("i").get(Source.SERVER).await()
             check(chunks.size() == count) { "ব্যাকআপ অসম্পূর্ণ" }
             chunks.documents.joinToString("") { it.getString("data") ?: error("ব্যাকআপ নষ্ট") }
         }
-        // পুরনো (এনক্রিপশনহীন) ব্যাকআপও ফেরানো যাবে
         val json = withContext(Dispatchers.Default) {
-            if (BackupCrypto.isEncrypted(data)) BackupCrypto.decrypt(data, pass) else data
+            when {
+                BackupCrypto.isEncrypted(data) -> {
+                    if (oldPass == null || oldPass.isEmpty()) throw NeedsPassphrase()
+                    BackupCrypto.decrypt(data, oldPass)
+                }
+                data.startsWith(PLAIN_PREFIX) -> unpack(data)
+                else -> data   // সবচেয়ে পুরনো সরল JSON ব্যাকআপ
+            }
         }
         restore(db, json)
     }
 
-    suspend fun lastBackupOrNull(): Long? =
-        try { net { doc().get(Source.SERVER).await().getLong("updatedAt") } }
+    suspend fun headOrNull(): Head? =
+        try {
+            net {
+                val s = doc().get(Source.SERVER).await()
+                if (!s.exists()) null else Head(s.getLong("updatedAt"), s.getLong("enc") == 1L)
+            }
+        }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { null }
+
+    suspend fun lastBackupOrNull(): Long? = headOrNull()?.updatedAt
 }

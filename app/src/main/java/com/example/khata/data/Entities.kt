@@ -49,3 +49,15 @@ data class PartyWithBalance(
     val isSupplier: Boolean,
     val balance: Long   // ধনাত্মক = আপনি পাবেন, ঋণাত্মক = আপনি দেবেন
 )
+
+// সব পার্টির লেনদেন একসাথে দেখানোর জন্য (টেবিল নয়, শুধু কোয়েরির ফলাফল — স্কিমা বদলায় না)
+data class TxnWithParty(
+    val id: Long,
+    val partyId: Long,
+    val type: TxType,
+    val amount: Long,
+    val note: String?,
+    val date: Long,
+    val partyName: String,
+    val isSupplier: Boolean
+)
