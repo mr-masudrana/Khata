@@ -121,7 +121,7 @@ class AutoBackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             // এই ফোন ক্লাউডের সাথে মেলানো না থাকলে: ক্লাউডে আগের ব্যাকআপ থাকলে ওভাররাইট না করে থামি
             if (!AutoBackup.hasBaseline(ctx, uid)) {
                 if (BackupManager.head()?.updatedAt != null) {      // নেটওয়ার্ক ত্রুটিতে exception → নিচে retry
-                    AutoBackup.record(ctx, uid, "ক্লাউডে আগের ব্যাকআপ আছে। আগে \\"ফিরিয়ে আনুন\\" বা \\"এখনই ব্যাকআপ নিন\\" চাপুন, তারপর অটো ব্যাকআপ চলবে")
+                    AutoBackup.record(ctx, uid, "ক্লাউডে আগের ব্যাকআপ আছে। আগে \"ফিরিয়ে আনুন\" বা \"এখনই ব্যাকআপ নিন\" চাপুন, তারপর অটো ব্যাকআপ চলবে")
                     return Result.success()
                 }
             }
