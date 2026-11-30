@@ -4,6 +4,8 @@ import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 import java.io.File
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -14,7 +16,7 @@ class Converters {
 }
 
 // স্কিমা বদলালে version বাড়িয়ে Migration লিখুন (fallbackToDestructiveMigration দেবেন না — হিসাব মুছে যাবে)
-@Database(entities = [Party::class, Txn::class, CashEntry::class], version = 1, exportSchema = true)
+@Database(entities = [Party::class, Txn::class, CashEntry::class], version = 2, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): LedgerDao
@@ -24,6 +26,13 @@ abstract class AppDatabase : RoomDatabase() {
         private const val LEGACY_ENC_NAME = "khata_enc.db"   // অ্যাকাউন্ট চালুর আগের এনক্রিপ্টেড ডাটাবেস (একটাই ছিল)
         const val ENC_PREFIX = "khata_enc"               // এখন প্রতি অ্যাকাউন্টের আলাদা ফাইল: khata_enc_<uid>.db
         private val cache = HashMap<String, AppDatabase>()
+
+        // v1 → v2: পার্টির ছবির লিংক (পুরনো হিসাব অক্ষত থাকে)
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE parties ADD COLUMN photoUrl TEXT")
+            }
+        }
 
         /** বন্ধ/মোছার পর বাড়ে — ViewModel-এর কী-তে মিশিয়ে পুরনো (বন্ধ) ডাটাবেসের ViewModel এড়ানো হয় */
         @Volatile var generation: Int = 0
@@ -46,6 +55,7 @@ abstract class AppDatabase : RoomDatabase() {
             val name = fileName(uid)
             claimLegacy(app, name)
             val db = Room.databaseBuilder(app, AppDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2)
                 .openHelperFactory(SupportOpenHelperFactory(DbKey.passphrase(app)))
                 .build()
             migratePlainIfAny(app, db)
@@ -95,7 +105,7 @@ abstract class AppDatabase : RoomDatabase() {
         private fun migratePlainIfAny(app: Context, enc: AppDatabase) {
             if (!app.getDatabasePath(PLAIN_NAME).exists()) return
             runBlocking(Dispatchers.IO) {
-                val plain = Room.databaseBuilder(app, AppDatabase::class.java, PLAIN_NAME).build()
+                val plain = Room.databaseBuilder(app, AppDatabase::class.java, PLAIN_NAME).addMigrations(MIGRATION_1_2).build()
                 try {
                     val s = plain.dao()
                     val parties = s.allParties(); val txns = s.allTxns(); val cash = s.allCash()

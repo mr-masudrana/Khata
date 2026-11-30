@@ -15,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -40,7 +41,8 @@ object BackupManager {
             val root = JSONObject().put("version", 1)
             root.put("parties", JSONArray().also { a -> parties.forEach {
                 a.put(JSONObject().put("id", it.id).put("name", it.name).put("phone", it.phone ?: JSONObject.NULL)
-                    .put("isSupplier", it.isSupplier).put("createdAt", it.createdAt)) } })
+                    .put("isSupplier", it.isSupplier).put("createdAt", it.createdAt)
+                    .put("photoUrl", it.photoUrl ?: JSONObject.NULL)) } })
             root.put("txns", JSONArray().also { a -> txns.forEach {
                 a.put(JSONObject().put("id", it.id).put("partyId", it.partyId).put("type", it.type.name)
                     .put("amount", it.amount).put("note", it.note ?: JSONObject.NULL).put("date", it.date)) } })
@@ -56,7 +58,7 @@ object BackupManager {
         require(root.optInt("version", 0) == 1) { "অজানা ব্যাকআপ সংস্করণ" }
         fun JSONObject.str(k: String) = if (isNull(k)) null else getString(k)
         val parties = root.getJSONArray("parties").let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
-            Party(it.getLong("id"), it.getString("name"), it.str("phone"), it.getBoolean("isSupplier"), it.getLong("createdAt")) }
+            Party(it.getLong("id"), it.getString("name"), it.str("phone"), it.getBoolean("isSupplier"), it.getLong("createdAt"), it.str("photoUrl")) }
         val txns = root.getJSONArray("txns").let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
             Txn(it.getLong("id"), it.getLong("partyId"), TxType.valueOf(it.getString("type")),
                 it.getLong("amount"), it.str("note"), it.getLong("date")) }
@@ -97,8 +99,18 @@ object BackupManager {
      * অ্যাকাউন্টের (uid) নিচে ব্যাকআপ রাখা হয়; Firestore নিয়মে শুধু ওই অ্যাকাউন্টই পড়তে/লিখতে পারে।
      * আলাদা কোনো কী/পাসফ্রেজ লাগে না।
      */
-    suspend fun upload(db: AppDatabase) {
-        val parts = withContext(Dispatchers.Default) { pack(export(db)).chunked(CHUNK) }
+    /** ব্যাকআপ আপলোড করে; পরিবর্তন চেনার জন্য ডাটার SHA-256 ফেরত দেয় */
+    suspend fun upload(db: AppDatabase): String {
+        val json = export(db)
+        uploadJson(json)
+        return sha256(json)
+    }
+
+    fun sha256(s: String): String =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    suspend fun uploadJson(json: String) {
+        val parts = withContext(Dispatchers.Default) { pack(json).chunked(CHUNK) }
         require(parts.size <= MAX_CHUNKS) { "ব্যাকআপ অনেক বড় (সীমা প্রায় ৭ MB)" }
         val doc = doc()
         val fs = FirebaseFirestore.getInstance()
@@ -136,13 +148,14 @@ object BackupManager {
         restore(db, json)
     }
 
+    /** ক্লাউডের ব্যাকআপের তথ্য; ব্যাকআপ না থাকলে null, নেটওয়ার্ক ত্রুটিতে exception */
+    suspend fun head(): Head? = net {
+        val s = doc().get(Source.SERVER).await()
+        if (!s.exists()) null else Head(s.getLong("updatedAt"), s.getLong("enc") == 1L)
+    }
+
     suspend fun headOrNull(): Head? =
-        try {
-            net {
-                val s = doc().get(Source.SERVER).await()
-                if (!s.exists()) null else Head(s.getLong("updatedAt"), s.getLong("enc") == 1L)
-            }
-        }
+        try { head() }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { null }
 

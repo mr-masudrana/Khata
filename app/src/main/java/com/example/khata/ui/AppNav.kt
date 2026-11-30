@@ -31,6 +31,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.example.khata.data.AppDatabase
+import com.example.khata.data.AutoBackup
 import com.example.khata.data.BackupManager
 import com.example.khata.data.PinStore
 import com.example.khata.data.TxType
@@ -56,6 +57,7 @@ fun AppNav(nav: NavHostController, uid: String) {
     val customers by vm.customers.collectAsStateWithLifecycle()
     val suppliers by vm.suppliers.collectAsStateWithLifecycle()
     val cash by vm.todayCashState.collectAsStateWithLifecycle()
+    val allCash by vm.allCashState.collectAsStateWithLifecycle()
     val recent by vm.recentTxns.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -91,11 +93,12 @@ fun AppNav(nav: NavHostController, uid: String) {
                     onAddParty = { nav.navigate("add/$it") },
                     onAddCash = { s, a, n -> vm.addCash(s, a, n) },
                     onSeeTxns = { switchTab(nav, "txns") },
-                    onSeeParties = { switchTab(nav, "parties") })
+                    onSeeParties = { switchTab(nav, "parties") },
+                    onOpenProfile = { nav.navigate("profile") })
             }
 
             composable("txns") {
-                TransactionsScreen(recent, cash,
+                TransactionsScreen(recent, allCash,
                     onOpenParty = { nav.navigate("party/$it") },
                     onAddCash = { s, a, n -> vm.addCash(s, a, n) })
             }
@@ -108,6 +111,7 @@ fun AppNav(nav: NavHostController, uid: String) {
 
             composable("more") {
                 MoreScreen(
+                    onProfile = { nav.navigate("profile") },
                     onBackup = { nav.navigate("backup") },
                     onSecurity = { nav.navigate("security") })
             }
@@ -131,7 +135,12 @@ fun AppNav(nav: NavHostController, uid: String) {
                     onDelete = { t -> vm.deleteTxn(t) },
                     onEditParty = { n, ph -> vm.updateParty(id, n, ph) },
                     onDeleteParty = { vm.deleteParty(id); nav.popBackStack() },
+                    onPhoto = { url -> vm.updatePartyPhoto(id, url) },
                     onBack = { nav.popBackStack() })
+            }
+
+            composable("profile") {
+                ProfileScreen(onBack = { nav.popBackStack() })
             }
 
             composable("backup") {
@@ -194,6 +203,7 @@ private fun RestorePrompt(uid: String) {
                         busy = true
                         try {
                             BackupManager.download(AppDatabase.forUser(ctx, uid))
+                            AutoBackup.markBaseline(ctx, uid)
                             Toast.makeText(ctx, "হিসাব ফিরে এসেছে", Toast.LENGTH_SHORT).show()
                             markDone(); offer = null
                         } catch (e: CancellationException) { throw e }

@@ -37,6 +37,7 @@ fun AuthScreen() {
     val scope = rememberCoroutineScope()
 
     var mode by rememberSaveable { mutableIntStateOf(0) }       // 0 = লগইন, 1 = নতুন অ্যাকাউন্ট
+    var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }                 // পাসওয়ার্ড কখনো saveable নয়
     var show by remember { mutableStateOf(false) }
@@ -45,7 +46,7 @@ fun AuthScreen() {
     var msgIsError by remember { mutableStateOf(true) }
 
     val emailOk = Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
-    val canSubmit = emailOk && pass.length >= EmailAuth.MIN_PASSWORD && !busy
+    val canSubmit = emailOk && pass.length >= EmailAuth.MIN_PASSWORD && (mode == 0 || name.isNotBlank()) && !busy
 
     fun run(block: suspend () -> Unit) {
         scope.launch {
@@ -80,6 +81,14 @@ fun AuthScreen() {
             SegmentedTabs(listOf("লগইন", "নতুন অ্যাকাউন্ট"), mode, { mode = it; msg = null })
             Spacer(Modifier.height(20.dp))
 
+            if (mode == 1) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it },
+                    label = { Text("আপনার নাম") }, singleLine = true,
+                    shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+            }
             OutlinedTextField(
                 value = email, onValueChange = { email = it },
                 label = { Text("ইমেইল") }, singleLine = true,
@@ -126,7 +135,7 @@ fun AuthScreen() {
 
             Button(
                 onClick = {
-                    run { if (mode == 0) EmailAuth.signIn(email, pass) else EmailAuth.register(email, pass) }
+                    run { if (mode == 0) EmailAuth.signIn(email, pass) else EmailAuth.register(name, email, pass) }
                 },
                 enabled = canSubmit,
                 shape = MaterialTheme.shapes.medium,

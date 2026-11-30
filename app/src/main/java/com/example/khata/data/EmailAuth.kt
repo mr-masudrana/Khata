@@ -8,6 +8,9 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.UserProfileChangeRequest
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 
 object EmailAuth {
@@ -16,8 +19,23 @@ object EmailAuth {
     suspend fun signIn(email: String, password: String): FirebaseUser =
         FirebaseAuth.getInstance().signInWithEmailAndPassword(email.trim(), password).await().user!!
 
-    suspend fun register(email: String, password: String): FirebaseUser =
-        FirebaseAuth.getInstance().createUserWithEmailAndPassword(email.trim(), password).await().user!!
+    /**
+     * নাম সহ অ্যাকাউন্ট। অ্যাকাউন্ট তৈরি হওয়ামাত্র লগইন-পাতা সরে যায় (এবং তার স্কোপ বাতিল হয়),
+     * তাই নাম বসানোর ধাপটা NonCancellable-এ চলে — মাঝপথে থামে না।
+     */
+    suspend fun register(name: String, email: String, password: String): FirebaseUser =
+        withContext(NonCancellable) {
+            val auth = FirebaseAuth.getInstance()
+            val user = auth.createUserWithEmailAndPassword(email.trim(), password).await().user!!
+            try {
+                user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name.trim()).build()).await()
+                user.reload().await()
+            } catch (e: Exception) {
+                // অ্যাকাউন্ট হয়ে গেছে; নাম পরে "প্রোফাইল" থেকে বদলানো যাবে
+            }
+            Account.refresh()
+            user
+        }
 
     suspend fun sendReset(email: String) {
         FirebaseAuth.getInstance().sendPasswordResetEmail(email.trim()).await()

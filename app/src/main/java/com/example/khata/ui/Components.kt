@@ -1,5 +1,9 @@
 package com.example.khata.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,12 +19,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.khata.data.Cloudinary
 import com.example.khata.data.TxType
 import com.example.khata.data.TxnWithParty
 import java.text.SimpleDateFormat
@@ -59,17 +66,35 @@ private val avatarColors = listOf(
 )
 
 @Composable
-fun Avatar(name: String, size: Dp = 44.dp) {
+fun Avatar(name: String, size: Dp = 44.dp, photoUrl: String? = null) {
     val c = avatarColors[(name.hashCode() and 0x7fffffff) % avatarColors.size]
     Box(
         Modifier.size(size).clip(CircleShape).background(c.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center
     ) {
+        // নিচে নামের প্রথম অক্ষর; ছবি লোড হলে সেটা ঢেকে দেয় (না এলে/অফলাইনে অক্ষরই দেখায়)
         Text(
             name.trim().take(1).ifEmpty { "?" },
             color = c, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp
         )
+        if (!photoUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = Cloudinary.thumb(photoUrl, if (size.value <= 64f) 240 else 480),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
+}
+
+/** ফোনের ফটো-পিকার (কোনো পারমিশন লাগে না) খোলার ফাংশন ফেরত দেয় */
+@Composable
+fun rememberPhotoPicker(onPicked: (Uri) -> Unit): () -> Unit {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPicked(uri)
+    }
+    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
 @Composable
@@ -228,7 +253,7 @@ fun TxnRow(t: TxnWithParty, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Avatar(t.partyName, 40.dp)
+        Avatar(t.partyName, 40.dp, t.partyPhoto)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(t.partyName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

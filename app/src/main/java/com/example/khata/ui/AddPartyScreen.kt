@@ -20,7 +20,7 @@ fun AddPartyScreen(isSupplier: Boolean, onSave: (String, String?) -> Unit, onBac
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(if (isSupplier) "নতুন সরবরাহকারী" else "নতুন কাস্টমার") },
+                title = { Text(if (isSupplier) "নতুন সাপ্লায়ার" else "নতুন কাস্টমার") },
                 navigationIcon = { BackButton(onBack) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )

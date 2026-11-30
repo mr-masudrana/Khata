@@ -7,8 +7,9 @@ data class Party(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val phone: String? = null,
-    val isSupplier: Boolean = false,   // false = কাস্টমার, true = সরবরাহকারী
-    val createdAt: Long = System.currentTimeMillis()
+    val isSupplier: Boolean = false,   // false = কাস্টমার, true = সাপ্লায়ার
+    val createdAt: Long = System.currentTimeMillis(),
+    val photoUrl: String? = null       // Cloudinary ছবির লিংক (ঐচ্ছিক)
 )
 
 // type: GAVE = দিলাম, GOT = পেলাম
@@ -47,6 +48,7 @@ data class PartyWithBalance(
     val name: String,
     val phone: String?,
     val isSupplier: Boolean,
+    val photoUrl: String?,
     val balance: Long   // ধনাত্মক = আপনি পাবেন, ঋণাত্মক = আপনি দেবেন
 )
 
@@ -59,5 +61,6 @@ data class TxnWithParty(
     val note: String?,
     val date: Long,
     val partyName: String,
-    val isSupplier: Boolean
+    val isSupplier: Boolean,
+    val partyPhoto: String?
 )

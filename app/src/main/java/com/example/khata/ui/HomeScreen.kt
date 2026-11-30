@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.khata.data.Account
 import com.example.khata.data.CashEntry
 import com.example.khata.data.PartyWithBalance
 import com.example.khata.data.TxnWithParty
@@ -47,7 +48,8 @@ fun HomeScreen(
     onAddParty: (Boolean) -> Unit,
     onAddCash: (Boolean, Long, String?) -> Unit,
     onSeeTxns: () -> Unit,
-    onSeeParties: () -> Unit
+    onSeeParties: () -> Unit,
+    onOpenProfile: () -> Unit
 ) {
     val all = remember(customers, suppliers) { customers + suppliers }
     val toReceive = all.filter { it.balance > 0 }.sumOf { it.balance }
@@ -61,11 +63,13 @@ fun HomeScreen(
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            ScreenHeader(title = greeting(), subtitle = dateText) {
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center
-                ) { Text("খ", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+            ScreenHeader(
+                title = "${greeting()}, ${Account.shownName().substringBefore(' ')}",
+                subtitle = dateText
+            ) {
+                Box(Modifier.clip(CircleShape).clickable(onClick = onOpenProfile)) {
+                    Avatar(Account.shownName(), 46.dp, Account.photoUrl)
+                }
             }
         }
 
@@ -101,7 +105,7 @@ fun HomeScreen(
                 QuickAction("নতুন কাস্টমার", MaterialTheme.colorScheme.primary, Modifier.weight(1f), { onAddParty(false) }) {
                     Icon(Icons.Default.Person, null, tint = MaterialTheme.colorScheme.primary)
                 }
-                QuickAction("নতুন সরবরাহকারী", MaterialTheme.colorScheme.primary, Modifier.weight(1f), { onAddParty(true) }) {
+                QuickAction("নতুন সাপ্লায়ার", MaterialTheme.colorScheme.primary, Modifier.weight(1f), { onAddParty(true) }) {
                     Icon(Icons.Default.ShoppingCart, null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
@@ -142,7 +146,7 @@ fun HomeScreen(
                             Modifier.fillMaxWidth().clickable { onOpenParty(p.id) }.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Avatar(p.name, 40.dp)
+                            Avatar(p.name, 40.dp, p.photoUrl)
                             Spacer(Modifier.width(12.dp))
                             Text(p.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)

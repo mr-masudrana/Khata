@@ -1,0 +1,144 @@
+package com.example.khata.data
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
+import java.util.Calendar
+import java.util.concurrent.TimeUnit
+
+/**
+ * প্রতিদিন রাতে (প্রায় ২টা) নিজে নিজে ক্লাউড ব্যাকআপ। সেটিংস অ্যাকাউন্ট অনুযায়ী আলাদা।
+ * - "শুধু Wi-Fi" চালু থাকলে মোবাইল ডাটায় চলে না (UNMETERED নেটওয়ার্ক লাগে)
+ * - কোনো পরিবর্তন না থাকলে আপলোড হয় না
+ * - নিরাপত্তা: ফাঁকা ফোনের ডাটা দিয়ে ক্লাউডের পুরনো ব্যাকআপ কখনো মুছে ফেলে না (নিচে "baseline" দেখুন)
+ */
+object AutoBackup {
+    private const val WORK = "khata_auto_backup"
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("autobackup", Context.MODE_PRIVATE)
+
+    fun isEnabled(ctx: Context, uid: String) = prefs(ctx).getBoolean("${uid}_on", true)
+    fun wifiOnly(ctx: Context, uid: String) = prefs(ctx).getBoolean("${uid}_wifi", true)
+
+    fun setEnabled(ctx: Context, uid: String, v: Boolean) {
+        prefs(ctx).edit().putBoolean("${uid}_on", v).apply()
+        sync(ctx, replace = true)
+    }
+
+    fun setWifiOnly(ctx: Context, uid: String, v: Boolean) {
+        prefs(ctx).edit().putBoolean("${uid}_wifi", v).apply()
+        sync(ctx, replace = true)
+    }
+
+    /**
+     * baseline = এই ফোন থেকে এই অ্যাকাউন্টের ক্লাউডের সাথে একবার মিলিয়ে নেওয়া হয়েছে (হাতে ব্যাকআপ/রিস্টোর বা প্রথম অটো ব্যাকআপ)।
+     * এটা না থাকলে আর ক্লাউডে আগের ব্যাকআপ থাকলে অটো ব্যাকআপ চুপচাপ ওভাররাইট করে না — নতুন ফোনে অল্প ডাটা দিয়ে পুরনো ব্যাকআপ মুছে যাওয়া ঠেকায়।
+     */
+    fun hasBaseline(ctx: Context, uid: String) = prefs(ctx).getBoolean("${uid}_base", false)
+    fun markBaseline(ctx: Context, uid: String) { prefs(ctx).edit().putBoolean("${uid}_base", true).apply() }
+
+    fun lastHash(ctx: Context, uid: String): String? = prefs(ctx).getString("${uid}_hash", null)
+
+    /** সফল ব্যাকআপের (হাতে বা অটো) পর */
+    fun markDone(ctx: Context, uid: String, hash: String, auto: Boolean = false) {
+        val e = prefs(ctx).edit().putBoolean("${uid}_base", true).putString("${uid}_hash", hash)
+        if (auto) e.putLong("${uid}_auto_at", System.currentTimeMillis())
+        e.apply()
+        if (auto) record(ctx, uid, null)
+    }
+
+    /** সর্বশেষ অটো-চেষ্টার ফল: null = সফল */
+    fun record(ctx: Context, uid: String, problem: String?) {
+        prefs(ctx).edit().putString("${uid}_problem", problem).putLong("${uid}_problem_at", System.currentTimeMillis()).apply()
+    }
+
+    fun lastAutoAt(ctx: Context, uid: String): Long = prefs(ctx).getLong("${uid}_auto_at", 0L)
+    fun lastProblem(ctx: Context, uid: String): String? = prefs(ctx).getString("${uid}_problem", null)
+
+    private fun delayToNextNight(): Long {
+        val now = System.currentTimeMillis()
+        val c = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 2); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= now + 60 * 60 * 1000L) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return c.timeInMillis - now
+    }
+
+    /** বর্তমান অ্যাকাউন্টের সেটিংস অনুযায়ী কাজ নির্ধারণ/বাতিল (লগইন-লগআউট ও অ্যাপ চালুর সময় ডাকা হয়) */
+    fun sync(ctx: Context, replace: Boolean = false) {
+        val app = ctx.applicationContext
+        val wm = WorkManager.getInstance(app)
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        if (uid == null || !isEnabled(app, uid)) {
+            wm.cancelUniqueWork(WORK)
+            prefs(app).edit().remove("sched_sig").apply()
+            return
+        }
+        val wifi = wifiOnly(app, uid)
+        val sig = "$uid|$wifi"
+        // অ্যাকাউন্ট বা Wi-Fi সেটিং বদলালে নতুন করে নির্ধারণ; নইলে চলতি সময়সূচি অক্ষত
+        val needReplace = replace || prefs(app).getString("sched_sig", null) != sig
+        val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(24, TimeUnit.HOURS)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(if (wifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true)
+                    .build()
+            )
+            .setInitialDelay(delayToNextNight(), TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+            .build()
+        wm.enqueueUniquePeriodicWork(
+            WORK,
+            if (needReplace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
+            req
+        )
+        prefs(app).edit().putString("sched_sig", sig).apply()
+    }
+}
+
+class AutoBackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()   // লগআউট থাকলে কিছু না
+        if (!AutoBackup.isEnabled(ctx, uid)) return Result.success()
+        return try {
+            val db = AppDatabase.forUser(ctx, uid)
+            val d = db.dao()
+
+            // ফাঁকা ডাটা দিয়ে ক্লাউড ব্যাকআপ কখনো ওভাররাইট নয়
+            if (d.allParties().isEmpty() && d.allCash().isEmpty()) {
+                AutoBackup.record(ctx, uid, "ফোনে এখনো হিসাব নেই, তাই ব্যাকআপ নেওয়া হয়নি")
+                return Result.success()
+            }
+            // এই ফোন ক্লাউডের সাথে মেলানো না থাকলে: ক্লাউডে আগের ব্যাকআপ থাকলে ওভাররাইট না করে থামি
+            if (!AutoBackup.hasBaseline(ctx, uid)) {
+                if (BackupManager.head()?.updatedAt != null) {      // নেটওয়ার্ক ত্রুটিতে exception → নিচে retry
+                    AutoBackup.record(ctx, uid, "ক্লাউডে আগের ব্যাকআপ আছে। আগে \\"ফিরিয়ে আনুন\\" বা \\"এখনই ব্যাকআপ নিন\\" চাপুন, তারপর অটো ব্যাকআপ চলবে")
+                    return Result.success()
+                }
+            }
+            val json = BackupManager.export(db)
+            val hash = BackupManager.sha256(json)
+            if (hash == AutoBackup.lastHash(ctx, uid)) {
+                AutoBackup.markDone(ctx, uid, hash, auto = true)    // পরিবর্তন নেই — আপলোড লাগেনি
+                return Result.success()
+            }
+            BackupManager.uploadJson(json)
+            AutoBackup.markDone(ctx, uid, hash, auto = true)
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AutoBackup.record(ctx, uid, "ব্যাকআপ হয়নি: ${e.message}")
+            if (runAttemptCount < 3) Result.retry() else Result.success()   // পরের দিন আবার চেষ্টা হবে
+        }
+    }
+}

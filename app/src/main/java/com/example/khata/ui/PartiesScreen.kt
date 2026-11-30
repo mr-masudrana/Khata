@@ -47,9 +47,9 @@ fun PartiesScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader(if (isSupplier) "সরবরাহকারী" else "কাস্টমার")
+            ScreenHeader(if (isSupplier) "সাপ্লায়ার" else "কাস্টমার")
             SegmentedTabs(
-                listOf("কাস্টমার (${customers.size.toLong().bn()})", "সরবরাহকারী (${suppliers.size.toLong().bn()})"),
+                listOf("কাস্টমার (${customers.size.toLong().bn()})", "সাপ্লায়ার (${suppliers.size.toLong().bn()})"),
                 seg, { seg = it }, Modifier.padding(horizontal = 16.dp)
             )
             Spacer(Modifier.height(12.dp))
@@ -86,7 +86,7 @@ fun PartiesScreen(
                     item {
                         if (base.isEmpty()) {
                             EmptyState(Icons.Default.Person,
-                                if (isSupplier) "কোনো সরবরাহকারী নেই" else "কোনো কাস্টমার নেই",
+                                if (isSupplier) "কোনো সাপ্লায়ার নেই" else "কোনো কাস্টমার নেই",
                                 "নিচের বোতাম চেপে নতুন যোগ করুন")
                         } else {
                             EmptyState(Icons.Default.Search, "কিছু পাওয়া যায়নি", "অন্য নাম বা ফিল্টার চেষ্টা করুন")
@@ -96,7 +96,7 @@ fun PartiesScreen(
                 items(shown, key = { it.id }) { p ->
                     KCard(onClick = { onOpen(p.id) }) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(p.name, 46.dp)
+                            Avatar(p.name, 46.dp, p.photoUrl)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -115,7 +115,7 @@ fun PartiesScreen(
         ExtendedFloatingActionButton(
             onClick = { onAdd(isSupplier) },
             icon = { Icon(Icons.Default.Add, null) },
-            text = { Text(if (isSupplier) "নতুন সরবরাহকারী" else "নতুন কাস্টমার") },
+            text = { Text(if (isSupplier) "নতুন সাপ্লায়ার" else "নতুন কাস্টমার") },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)

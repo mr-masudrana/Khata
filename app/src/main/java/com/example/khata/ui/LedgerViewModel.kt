@@ -21,6 +21,9 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     val recentTxns = dao.allTxnsWithParty()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allCashState = dao.cashEntriesFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun party(id: Long) = dao.partyWithBalance(id)
     fun txns(id: Long) = dao.txnsFor(id)
 
@@ -38,6 +41,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     fun updateParty(id: Long, name: String, phone: String?) = viewModelScope.launch {
         dao.updatePartyInfo(id, name.trim(), phone?.trim()?.ifBlank { null })
     }
+    fun updatePartyPhoto(id: Long, url: String?) = viewModelScope.launch { dao.updatePartyPhoto(id, url) }
     fun deleteParty(id: Long) = viewModelScope.launch { dao.deleteParty(id) }
 
     // আজকের ক্যাশবক্স — মাঝরাতে নিজে থেকেই নতুন দিনে চলে যায় (DST-নিরাপদ)

@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.rememberNavController
+import com.example.khata.data.Account
+import com.example.khata.data.AutoBackup
 import com.example.khata.data.PinStore
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -29,12 +31,13 @@ class MainActivity : FragmentActivity() {
 
     // লগইন অবস্থা — লগআউট/লগইন হলে Firebase এই listener-কে জানায়, UI নিজে বদলায়
     private var user by mutableStateOf<FirebaseUser?>(null)
-    private val authListener = FirebaseAuth.AuthStateListener { user = it.currentUser }
+    private val authListener = FirebaseAuth.AuthStateListener { user = it.currentUser; Account.refresh(); AutoBackup.sync(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = PinStore(this)
         user = FirebaseAuth.getInstance().currentUser
+        Account.refresh()
         FirebaseAuth.getInstance().addAuthStateListener(authListener)
         // স্ক্রিন ঘোরানো/ডার্ক মোড বদলের মতো কনফিগ-বদলে আনলক অবস্থা ধরে রাখা হয়।
         // নতুন চালু বা প্রসেস মরে যাওয়ার পর (savedInstanceState-এ true থাকে) লক থাকে।

@@ -12,6 +12,10 @@ val ksFile: String? = System.getenv("KEYSTORE_FILE")
 val tagName: String? = System.getenv("GITHUB_REF_NAME")
     ?.removePrefix("v")?.takeIf { it.matches(Regex("[0-9][0-9.]*")) }
 
+// Cloudinary (ছবি আপলোড): শুধু cloud name ও UNSIGNED upload preset — API secret কখনো অ্যাপে রাখবেন না
+fun cfg(name: String): String =
+    (System.getenv(name) ?: (project.findProperty(name) as String?) ?: "").filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+
 android {
     namespace = "com.example.khata"
     compileSdk = 35
@@ -22,6 +26,8 @@ android {
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()   // প্রতি বিল্ডে বাড়ে, তাই আপডেট ইনস্টল হয়
         versionName = tagName ?: "1.0"
+        buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"${cfg("CLOUDINARY_CLOUD_NAME")}\"")
+        buildConfigField("String", "CLOUDINARY_UPLOAD_PRESET", "\"${cfg("CLOUDINARY_UPLOAD_PRESET")}\"")
     }
 
     signingConfigs {
@@ -53,7 +59,10 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }   // Kotlin 1.9.24 এর জন্য
 
     lint {
@@ -103,6 +112,12 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+    // অটো ব্যাকআপ (প্রতিদিন, Wi-Fi শর্তসহ)
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
+
+    // ছবি দেখানো (Cloudinary/Google URL থেকে, ডিস্ক ক্যাশসহ)
+    implementation("io.coil-kt:coil-compose:2.6.0")
 
     // ফিঙ্গারপ্রিন্ট
     implementation("androidx.biometric:biometric:1.1.0")

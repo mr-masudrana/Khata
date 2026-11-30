@@ -4,12 +4,15 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Phone
@@ -18,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.khata.data.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,6 +47,7 @@ fun PartyDetailScreen(
     onDelete: (Txn) -> Unit,
     onEditParty: (String, String?) -> Unit,
     onDeleteParty: () -> Unit,
+    onPhoto: (String?) -> Unit,
     onBack: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -51,7 +57,33 @@ fun PartyDetailScreen(
     var editing by remember { mutableStateOf<Txn?>(null) }
     var editingParty by remember { mutableStateOf(false) }
     var deletingParty by remember { mutableStateOf(false) }
-    val groups = remember(txns) { txns.groupBy { dayLabel(it.date) } }
+    var uploading by remember { mutableStateOf(false) }
+    val pickPhoto = rememberPhotoPicker { uri ->
+        scope.launch {
+            uploading = true
+            try { onPhoto(Cloudinary.upload(ctx, uri, "parties")) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Toast.makeText(ctx, e.message ?: "ছবি আপলোড হয়নি", Toast.LENGTH_LONG).show() }
+            finally { uploading = false }
+        }
+    }
+    val df = rememberDateFilter()
+    val shown = remember(txns, df.preset, df.from, df.to) { txns.filter { df.matches(it.date) } }
+    val groups = remember(shown) { shown.groupBy { dayLabel(it.date) } }
+    val filtering = df.preset != 0
+
+    // তারিখ ফিল্টার চালু থাকলে শুধু সেই সময়ের লেনদেন নিয়ে বিবরণ বানায়
+    fun exportStatement(p: PartyWithBalance, print: Boolean) {
+        scope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    PdfReport.partyStatement(ctx, p, shown, if (filtering) df.label() else null)
+                }
+                if (print) PdfReport.print(ctx, file, "হিসাবের বিবরণ - ${p.name}") else PdfReport.share(ctx, file)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Toast.makeText(ctx, "ব্যর্থ: ${e.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
 
     fun sendReminder(p: PartyWithBalance, phone: String) {
         val msg = "আসসালামু আলাইকুম ${p.name}, আপনার কাছে আমার ৳${abs(p.balance).bn()} বাকি আছে। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।"
@@ -78,13 +110,7 @@ fun PartyDetailScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     if (party != null) {
-                        IconButton(onClick = {
-                            scope.launch {
-                                // PDF তৈরি মেইন থ্রেডের বাইরে
-                                val f = withContext(Dispatchers.IO) { PdfReport.partyStatement(ctx, party, txns) }
-                                PdfReport.share(ctx, f)
-                            }
-                        }) { Icon(Icons.Default.Share, contentDescription = "PDF শেয়ার") }
+                        IconButton(onClick = { exportStatement(party, false) }) { Icon(Icons.Default.Share, contentDescription = "PDF শেয়ার") }
 
                         var menu by remember { mutableStateOf(false) }
                         Box {
@@ -94,6 +120,14 @@ fun PartyDetailScreen(
                                 if (phone != null && party.balance > 0) {
                                     DropdownMenuItem(text = { Text("এসএমএস রিমাইন্ডার") },
                                         onClick = { menu = false; sendReminder(party, phone) })
+                                }
+                                DropdownMenuItem(text = { Text("প্রিন্ট করুন") },
+                                    onClick = { menu = false; exportStatement(party, true) })
+                                DropdownMenuItem(text = { Text("ছবি বদলান") },
+                                    onClick = { menu = false; pickPhoto() })
+                                if (party.photoUrl != null) {
+                                    DropdownMenuItem(text = { Text("ছবি সরান") },
+                                        onClick = { menu = false; onPhoto(null) })
                                 }
                                 DropdownMenuItem(text = { Text("নাম/ফোন বদলান") },
                                     onClick = { menu = false; editingParty = true })
@@ -142,7 +176,16 @@ fun PartyDetailScreen(
                 }
                 KCard {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Avatar(party?.name ?: "?", 64.dp)
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            Box(Modifier.clip(CircleShape).clickable(enabled = !uploading) { pickPhoto() }) {
+                                Avatar(party?.name ?: "?", 84.dp, party?.photoUrl)
+                            }
+                            if (uploading) CircularProgressIndicator(Modifier.size(84.dp), strokeWidth = 3.dp)
+                            Box(
+                                Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) { Icon(Icons.Default.Edit, "ছবি বদলান", Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+                        }
                         Spacer(Modifier.height(10.dp))
                         Text(party?.name ?: "", style = MaterialTheme.typography.titleLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -183,9 +226,15 @@ fun PartyDetailScreen(
             } else {
                 item {
                     Column(Modifier.padding(start = 4.dp, top = 6.dp)) {
-                        Text("লেনদেনসমূহ (${txns.size.toLong().bn()})", style = MaterialTheme.typography.titleMedium)
+                        Text("লেনদেনসমূহ (${shown.size.toLong().bn()})", style = MaterialTheme.typography.titleMedium)
                         Text("সম্পাদনা করতে লেনদেনে ট্যাপ করুন", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item { DateFilterBar(df) }
+                if (shown.isEmpty()) {
+                    item {
+                        EmptyState(Icons.Default.Info, "এই সময়ে কোনো লেনদেন নেই", "অন্য সময় বাছুন বা \"সব সময়\" চাপুন")
                     }
                 }
             }

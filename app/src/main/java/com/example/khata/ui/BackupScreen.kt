@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +29,11 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
     val scope = rememberCoroutineScope()
     val db = remember { AppDatabase.get(ctx) }          // এই অ্যাকাউন্টের নিজস্ব ডাটাবেস
     val email = remember { FirebaseAuth.getInstance().currentUser?.email }
+    val uid = remember { FirebaseAuth.getInstance().currentUser?.uid ?: "" }
+    var autoOn by remember { mutableStateOf(AutoBackup.isEnabled(ctx, uid)) }
+    var wifiOnly by remember { mutableStateOf(AutoBackup.wifiOnly(ctx, uid)) }
+    var autoAt by remember { mutableStateOf(AutoBackup.lastAutoAt(ctx, uid)) }
+    var autoProblem by remember { mutableStateOf(AutoBackup.lastProblem(ctx, uid)) }
 
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
@@ -49,6 +55,7 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
         }
         finally { busy = false }
         last = BackupManager.lastBackupOrNull()
+        autoAt = AutoBackup.lastAutoAt(ctx, uid); autoProblem = AutoBackup.lastProblem(ctx, uid)
     }
 
     Scaffold(
@@ -98,7 +105,7 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
 
                     Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = MaterialTheme.shapes.medium,
-                        onClick = { launchOp("ব্যাকআপ সম্পন্ন") { BackupManager.upload(db) } }) {
+                        onClick = { launchOp("ব্যাকআপ সম্পন্ন") { AutoBackup.markDone(ctx, uid, BackupManager.upload(db)) } }) {
                         Text("এখনই ব্যাকআপ নিন")
                     }
                     OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -122,6 +129,44 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
                 }
             }
 
+            KCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("অটো ব্যাকআপ", style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("প্রতিদিন অটো ব্যাকআপ", fontWeight = FontWeight.SemiBold)
+                            Text("রোজ রাতে (প্রায় ২টায়) নিজে নিজে", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = autoOn, onCheckedChange = { autoOn = it; AutoBackup.setEnabled(ctx, uid, it) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("শুধু Wi-Fi-তে", fontWeight = FontWeight.SemiBold)
+                            Text("মোবাইল ডাটা খরচ হবে না", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = wifiOnly, enabled = autoOn,
+                            onCheckedChange = { wifiOnly = it; AutoBackup.setWifiOnly(ctx, uid, it) })
+                    }
+                    if (autoOn) {
+                        Text(
+                            if (autoAt > 0) "সর্বশেষ অটো ব্যাকআপ: " + SimpleDateFormat("dd/MM/yyyy hh:mm a", Locale("bn")).format(Date(autoAt))
+                            else "এখনো অটো ব্যাকআপ চলেনি",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        autoProblem?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        Text(
+                            "ব্যাটারি ঠিক থাকলে ও ${if (wifiOnly) "Wi-Fi" else "ইন্টারনেট"} পেলে ব্যাকআপ হয়। কোনো পরিবর্তন না থাকলে আপলোড হয় না। " +
+                                "কিছু ফোনে ব্যাটারি-সেভার অ্যাপ বন্ধ করে দিলে ব্যাকআপ দেরি হতে পারে।",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (msg.isNotEmpty()) {
                 Text(msg, color = if (msg.startsWith("ব্যর্থ")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
@@ -139,6 +184,7 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
                     confirmRestore = false
                     launchOp("রিস্টোর সম্পন্ন") {
                         BackupManager.download(db, oldPass.takeIf { it.isNotEmpty() }?.toCharArray())
+                        AutoBackup.markBaseline(ctx, uid)
                     }
                 }) { Text("হ্যাঁ, ফিরিয়ে আনুন") }
             },

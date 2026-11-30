@@ -21,15 +21,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.khata.data.Account
 import com.example.khata.data.GoogleAuth
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 
 @Composable
-fun MoreScreen(onBackup: () -> Unit, onSecurity: () -> Unit) {
+fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val email = FirebaseAuth.getInstance().currentUser?.email
     var confirmLogout by remember { mutableStateOf(false) }
     val version = remember {
         try {
@@ -60,15 +59,18 @@ fun MoreScreen(onBackup: () -> Unit, onSecurity: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Text("অ্যাকাউন্ট", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
-        KCard(Modifier.padding(horizontal = 16.dp)) {
+        KCard(Modifier.padding(horizontal = 16.dp), onClick = onProfile) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(email ?: "?", 44.dp)
-                Spacer(Modifier.width(12.dp))
+                Avatar(Account.shownName(), 52.dp, Account.photoUrl)
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("লগইন করা আছে", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(email ?: "—", fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    Text(Account.shownName(), fontWeight = FontWeight.SemiBold, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(Account.email ?: "", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("প্রোফাইল দেখুন/বদলান", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary)
                 }
                 TextButton(onClick = { confirmLogout = true }) { Text("লগআউট", color = Red) }
             }

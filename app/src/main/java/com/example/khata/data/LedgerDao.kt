@@ -14,13 +14,16 @@ interface LedgerDao {
     @Query("UPDATE parties SET name = :name, phone = :phone WHERE id = :id")
     suspend fun updatePartyInfo(id: Long, name: String, phone: String?)
 
+    @Query("UPDATE parties SET photoUrl = :url WHERE id = :id")
+    suspend fun updatePartyPhoto(id: Long, url: String?)
+
     // লেনদেনগুলো ForeignKey.CASCADE এ নিজে মুছে যায়
     @Query("DELETE FROM parties WHERE id = :id")
     suspend fun deleteParty(id: Long)
 
     // GAVE (দিলাম) = আপনি পাবেন (+), GOT (পেলাম) = কমবে (-)
     @Query("""
-        SELECT p.id, p.name, p.phone, p.isSupplier,
+        SELECT p.id, p.name, p.phone, p.isSupplier, p.photoUrl,
         COALESCE(SUM(CASE WHEN t.type = 'GAVE' THEN t.amount
                           WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance
         FROM parties p LEFT JOIN transactions t ON t.partyId = p.id
@@ -35,17 +38,21 @@ interface LedgerDao {
     // লেনদেন ট্যাব ও হোমের "সাম্প্রতিক লেনদেন" — সব পার্টির মিলিয়ে, নতুন আগে
     @Query("""
         SELECT t.id AS id, t.partyId AS partyId, t.type AS type, t.amount AS amount,
-               t.note AS note, t.date AS date, p.name AS partyName, p.isSupplier AS isSupplier
+               t.note AS note, t.date AS date, p.name AS partyName, p.isSupplier AS isSupplier, p.photoUrl AS partyPhoto
         FROM transactions t INNER JOIN parties p ON p.id = t.partyId
         ORDER BY t.date DESC, t.id DESC LIMIT 500
     """)
     fun allTxnsWithParty(): Flow<List<TxnWithParty>>
 
+    // ক্যাশবক্স ট্যাবে তারিখ ফিল্টারের জন্য সব এন্ট্রি (নতুন আগে)
+    @Query("SELECT * FROM cash_entries ORDER BY date DESC, id DESC LIMIT 2000")
+    fun cashEntriesFlow(): Flow<List<CashEntry>>
+
     @Query("SELECT * FROM cash_entries WHERE date BETWEEN :from AND :to ORDER BY date DESC")
     fun cashBetween(from: Long, to: Long): Flow<List<CashEntry>>
 
     @Query("""
-        SELECT p.id, p.name, p.phone, p.isSupplier,
+        SELECT p.id, p.name, p.phone, p.isSupplier, p.photoUrl,
         COALESCE(SUM(CASE WHEN t.type = 'GAVE' THEN t.amount
                           WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance
         FROM parties p LEFT JOIN transactions t ON t.partyId = p.id
