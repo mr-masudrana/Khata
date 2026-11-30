@@ -1,5 +1,22 @@
 package com.example.khata.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -13,7 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -265,8 +282,167 @@ fun TxnRow(t: TxnWithParty, onClick: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(t.amount.taka(), color = tint, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (gave) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, null,
+                    Modifier.size(14.dp), tint = tint)
+                Spacer(Modifier.width(2.dp))
+                Text(t.amount.taka(), color = tint, fontWeight = FontWeight.Bold)
+            }
             Text(timeLabel(t.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+// ---------- বাটনের ভিতরের আইকন ----------
+@Composable
+fun RowScope.BtnIcon(icon: ImageVector, tint: Color = LocalContentColor.current) {
+    Icon(icon, null, Modifier.size(18.dp), tint = tint)
+    Spacer(Modifier.width(6.dp))
+}
+
+// ---------- সংখ্যা গোনার অ্যানিমেশন (০ থেকে শুরু) ----------
+@Composable
+fun animatedLong(target: Long, millis: Int = 800): Long {
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+    val progress by animateFloatAsState(if (started) 1f else 0f, tween(millis), label = "num")
+    return (target.toDouble() * progress.toDouble()).toLong()
+}
+
+// ---------- ফিল্টার ড্রপডাউন ----------
+class FilterOption(val label: String, val icon: ImageVector)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FilterButton(
+    label: String,
+    icon: ImageVector,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    menu: @Composable (close: () -> Unit) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    val rot by animateFloatAsState(if (open) 180f else 0f, tween(200), label = "arrow")
+    val cs = MaterialTheme.colorScheme
+    Box(modifier) {
+        Surface(
+            onClick = { open = true },
+            shape = RoundedCornerShape(50),
+            color = if (active) cs.primaryContainer else cs.surface,
+            contentColor = if (active) cs.onPrimaryContainer else cs.onSurface,
+            border = BorderStroke(1.dp, if (active) cs.primary.copy(alpha = 0.5f) else cs.outlineVariant)
+        ) {
+            Row(
+                Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Icon(Icons.Default.ArrowDropDown, null, Modifier.size(22.dp).rotate(rot))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            menu { open = false }
+        }
+    }
+}
+
+@Composable
+fun FilterMenuItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    DropdownMenuItem(
+        text = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+        leadingIcon = { Icon(icon, null, tint = if (selected) cs.primary else cs.onSurfaceVariant) },
+        trailingIcon = if (selected) { { Icon(Icons.Default.Check, null, tint = cs.primary) } } else null,
+        onClick = onClick
+    )
+}
+
+/** একটি ফিল্টারের ড্রপডাউন মেনু: প্রথম অপশন (০) মানে "ফিল্টার নেই" */
+@Composable
+fun FilterDropdown(
+    title: String,
+    options: List<FilterOption>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cur = options.getOrNull(selected) ?: options.first()
+    FilterButton(
+        label = if (selected == 0) title else cur.label,
+        icon = cur.icon,
+        active = selected != 0,
+        modifier = modifier
+    ) { close ->
+        options.forEachIndexed { i, o ->
+            FilterMenuItem(o.label, o.icon, i == selected) { onSelect(i); close() }
+        }
+    }
+}
+
+// ---------- ছবি পূর্ণ পর্দায় দেখা (পিঞ্চ-জুম, ডাবল-ট্যাপ, ট্যাপ করে বন্ধ) ----------
+@Composable
+fun PhotoViewer(url: String, name: String, onDismiss: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.96f))
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { if (scale == 1f) onDismiss() },
+                        onDoubleTap = {
+                            if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
+            AsyncImage(
+                model = Cloudinary.full(url),
+                contentDescription = name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+                    .onSizeChanged { box = it }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            if (scale == 1f) {
+                                offset = Offset.Zero
+                            } else {
+                                val maxX = box.width * (scale - 1f) / 2f
+                                val maxY = box.height * (scale - 1f) / 2f
+                                offset = Offset(
+                                    (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                    (offset.y + pan.y).coerceIn(-maxY, maxY)
+                                )
+                            }
+                        }
+                    }
+                    .graphicsLayer {
+                        scaleX = scale; scaleY = scale
+                        translationX = offset.x; translationY = offset.y
+                    }
+            )
+            Row(
+                Modifier.align(Alignment.TopStart).fillMaxWidth().statusBarsPadding().padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "বন্ধ করুন", tint = Color.White)
+                }
+                Text(name, color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
         }
     }
 }

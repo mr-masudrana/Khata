@@ -16,7 +16,7 @@ class Converters {
 }
 
 // স্কিমা বদলালে version বাড়িয়ে Migration লিখুন (fallbackToDestructiveMigration দেবেন না — হিসাব মুছে যাবে)
-@Database(entities = [Party::class, Txn::class, CashEntry::class], version = 2, exportSchema = true)
+@Database(entities = [Party::class, Txn::class, CashEntry::class], version = 3, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): LedgerDao
@@ -31,6 +31,13 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE parties ADD COLUMN photoUrl TEXT")
+            }
+        }
+
+        // v2 → v3: কাস্টমারের প্রতিশ্রুত পরিশোধের তারিখ (পুরনো হিসাব অক্ষত থাকে)
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE parties ADD COLUMN promiseDate INTEGER")
             }
         }
 
@@ -55,7 +62,7 @@ abstract class AppDatabase : RoomDatabase() {
             val name = fileName(uid)
             claimLegacy(app, name)
             val db = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .openHelperFactory(SupportOpenHelperFactory(DbKey.passphrase(app)))
                 .build()
             migratePlainIfAny(app, db)
@@ -105,7 +112,7 @@ abstract class AppDatabase : RoomDatabase() {
         private fun migratePlainIfAny(app: Context, enc: AppDatabase) {
             if (!app.getDatabasePath(PLAIN_NAME).exists()) return
             runBlocking(Dispatchers.IO) {
-                val plain = Room.databaseBuilder(app, AppDatabase::class.java, PLAIN_NAME).addMigrations(MIGRATION_1_2).build()
+                val plain = Room.databaseBuilder(app, AppDatabase::class.java, PLAIN_NAME).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
                 try {
                     val s = plain.dao()
                     val parties = s.allParties(); val txns = s.allTxns(); val cash = s.allCash()

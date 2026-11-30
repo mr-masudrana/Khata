@@ -42,7 +42,8 @@ object BackupManager {
             root.put("parties", JSONArray().also { a -> parties.forEach {
                 a.put(JSONObject().put("id", it.id).put("name", it.name).put("phone", it.phone ?: JSONObject.NULL)
                     .put("isSupplier", it.isSupplier).put("createdAt", it.createdAt)
-                    .put("photoUrl", it.photoUrl ?: JSONObject.NULL)) } })
+                    .put("photoUrl", it.photoUrl ?: JSONObject.NULL)
+                    .put("promiseDate", it.promiseDate ?: JSONObject.NULL)) } })
             root.put("txns", JSONArray().also { a -> txns.forEach {
                 a.put(JSONObject().put("id", it.id).put("partyId", it.partyId).put("type", it.type.name)
                     .put("amount", it.amount).put("note", it.note ?: JSONObject.NULL).put("date", it.date)) } })
@@ -58,7 +59,8 @@ object BackupManager {
         require(root.optInt("version", 0) == 1) { "অজানা ব্যাকআপ সংস্করণ" }
         fun JSONObject.str(k: String) = if (isNull(k)) null else getString(k)
         val parties = root.getJSONArray("parties").let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
-            Party(it.getLong("id"), it.getString("name"), it.str("phone"), it.getBoolean("isSupplier"), it.getLong("createdAt"), it.str("photoUrl")) }
+            Party(it.getLong("id"), it.getString("name"), it.str("phone"), it.getBoolean("isSupplier"), it.getLong("createdAt"), it.str("photoUrl"),
+                if (it.isNull("promiseDate") || !it.has("promiseDate")) null else it.getLong("promiseDate")) }
         val txns = root.getJSONArray("txns").let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
             Txn(it.getLong("id"), it.getLong("partyId"), TxType.valueOf(it.getString("type")),
                 it.getLong("amount"), it.str("note"), it.getLong("date")) }

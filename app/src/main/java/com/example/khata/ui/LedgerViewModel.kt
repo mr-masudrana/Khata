@@ -24,6 +24,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     val allCashState = dao.cashEntriesFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // হোমের নোটিফিকেশন: প্রতিশ্রুত তারিখ আজ/পেরিয়ে গেছে, বা এক মাসের বেশি বাকি
+    val alerts = combine(dao.partiesWithBalance(false), dao.allTxnsFlow()) { parties, txns ->
+        DueAlerts.compute(parties, txns)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun party(id: Long) = dao.partyWithBalance(id)
     fun txns(id: Long) = dao.txnsFor(id)
 
@@ -42,6 +47,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         dao.updatePartyInfo(id, name.trim(), phone?.trim()?.ifBlank { null })
     }
     fun updatePartyPhoto(id: Long, url: String?) = viewModelScope.launch { dao.updatePartyPhoto(id, url) }
+    fun setPromise(id: Long, ts: Long?) = viewModelScope.launch { dao.updatePartyPromise(id, ts) }
     fun deleteParty(id: Long) = viewModelScope.launch { dao.deleteParty(id) }
 
     // আজকের ক্যাশবক্স — মাঝরাতে নিজে থেকেই নতুন দিনে চলে যায় (DST-নিরাপদ)

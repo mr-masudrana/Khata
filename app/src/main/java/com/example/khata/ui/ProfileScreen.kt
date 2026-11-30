@@ -1,5 +1,13 @@
 package com.example.khata.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +31,7 @@ fun ProfileScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var nameField by remember { mutableStateOf(Account.name ?: "") }
     var busy by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     var msgIsError by remember { mutableStateOf(false) }
 
@@ -40,6 +49,12 @@ fun ProfileScreen(onBack: () -> Unit) {
         run("ছবি হালনাগাদ হয়েছে") { Account.updatePhoto(Cloudinary.upload(ctx, uri, "profile")) }
     }
 
+    if (viewing) {
+        Account.photoUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            PhotoViewer(url, Account.shownName()) { viewing = false }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -55,14 +70,32 @@ fun ProfileScreen(onBack: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Avatar(Account.shownName(), 112.dp, Account.photoUrl)
+            Box(contentAlignment = Alignment.BottomEnd) {
+                // ছবি থাকলে ট্যাপে বড় করে দেখায়; না থাকলে ছবি বাছাই খোলে
+                Box(
+                    Modifier.clip(CircleShape).clickable(enabled = !busy) {
+                        if (Account.photoUrl.isNullOrBlank()) pick() else viewing = true
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Avatar(Account.shownName(), 112.dp, Account.photoUrl)
+                }
                 if (busy) CircularProgressIndicator(Modifier.size(112.dp), strokeWidth = 3.dp)
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                        .clickable(enabled = !busy) { pick() },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Default.CameraAlt, "ছবি বদলান", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+            }
+            if (!Account.photoUrl.isNullOrBlank()) {
+                Text("ছবি বড় করে দেখতে ট্যাপ করুন", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = pick, enabled = !busy, shape = MaterialTheme.shapes.medium) { Text("ছবি বদলান") }
+                OutlinedButton(onClick = pick, enabled = !busy, shape = MaterialTheme.shapes.medium) { BtnIcon(Icons.Default.CameraAlt); Text("ছবি বদলান") }
                 if (Account.photoUrl != null) {
                     TextButton(enabled = !busy, onClick = { run("ছবি সরানো হয়েছে") { Account.updatePhoto(null) } }) {
+                        BtnIcon(Icons.Default.Delete, Red)
                         Text("ছবি সরান", color = Red)
                     }
                 }
@@ -89,7 +122,7 @@ fun ProfileScreen(onBack: () -> Unit) {
                 enabled = !busy && nameField.isNotBlank() && nameField.trim() != Account.name,
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) { Text("নাম সংরক্ষণ করুন", fontWeight = FontWeight.Bold) }
+            ) { BtnIcon(Icons.Default.Save); Text("নাম সংরক্ষণ করুন", fontWeight = FontWeight.Bold) }
 
             msg?.let {
                 Text(it, textAlign = TextAlign.Center,

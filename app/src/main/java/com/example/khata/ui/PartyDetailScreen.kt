@@ -1,5 +1,9 @@
 package com.example.khata.ui
 
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Sms
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -13,6 +17,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Event
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Phone
@@ -48,6 +55,7 @@ fun PartyDetailScreen(
     onEditParty: (String, String?) -> Unit,
     onDeleteParty: () -> Unit,
     onPhoto: (String?) -> Unit,
+    onPromise: (Long?) -> Unit,
     onBack: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -58,6 +66,10 @@ fun PartyDetailScreen(
     var editingParty by remember { mutableStateOf(false) }
     var deletingParty by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
+    var viewingPhoto by remember { mutableStateOf(false) }
+    var reminding by remember { mutableStateOf(false) }
+    var promising by remember { mutableStateOf(false) }
+    val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val pickPhoto = rememberPhotoPicker { uri ->
         scope.launch {
             uploading = true
@@ -85,15 +97,6 @@ fun PartyDetailScreen(
         }
     }
 
-    fun sendReminder(p: PartyWithBalance, phone: String) {
-        val msg = "আসসালামু আলাইকুম ${p.name}, আপনার কাছে আমার ৳${abs(p.balance).bn()} বাকি আছে। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।"
-        val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", phone, null)).putExtra("sms_body", msg)
-        try { ctx.startActivity(intent) }
-        catch (e: ActivityNotFoundException) {
-            Toast.makeText(ctx, "মেসেজ পাঠানোর অ্যাপ পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     fun dial(phone: String) {
         try { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) }
         catch (e: ActivityNotFoundException) {
@@ -116,10 +119,13 @@ fun PartyDetailScreen(
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "আরও") }
                             DropdownMenu(menu, { menu = false }) {
-                                val phone = party.phone
-                                if (phone != null && party.balance > 0) {
-                                    DropdownMenuItem(text = { Text("এসএমএস রিমাইন্ডার") },
-                                        onClick = { menu = false; sendReminder(party, phone) })
+                                if (party.balance > 0) {
+                                    DropdownMenuItem(text = { Text("তাগাদা পাঠান") },
+                                        onClick = { menu = false; reminding = true })
+                                }
+                                if (party.balance > 0 && !party.isSupplier) {
+                                    DropdownMenuItem(text = { Text("প্রতিশ্রুত তারিখ") },
+                                        onClick = { menu = false; promising = true })
                                 }
                                 DropdownMenuItem(text = { Text("প্রিন্ট করুন") },
                                     onClick = { menu = false; exportStatement(party, true) })
@@ -177,14 +183,18 @@ fun PartyDetailScreen(
                 KCard {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(contentAlignment = Alignment.BottomEnd) {
-                            Box(Modifier.clip(CircleShape).clickable(enabled = !uploading) { pickPhoto() }) {
+                            // ছবি থাকলে ট্যাপে বড় করে দেখায়; না থাকলে ছবি বাছাই খোলে
+                            Box(Modifier.clip(CircleShape).clickable(enabled = !uploading) {
+                                if (party?.photoUrl.isNullOrBlank()) pickPhoto() else viewingPhoto = true
+                            }) {
                                 Avatar(party?.name ?: "?", 84.dp, party?.photoUrl)
                             }
                             if (uploading) CircularProgressIndicator(Modifier.size(84.dp), strokeWidth = 3.dp)
                             Box(
-                                Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                                    .clickable(enabled = !uploading) { pickPhoto() },
                                 contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Default.Edit, "ছবি বদলান", Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+                            ) { Icon(Icons.Default.CameraAlt, "ছবি বদলান", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary) }
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(party?.name ?: "", style = MaterialTheme.typography.titleLarge,
@@ -207,10 +217,29 @@ fun PartyDetailScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text("কল")
                                 }
-                                if (b > 0) {
-                                    OutlinedButton(onClick = { sendReminder(party, phone) }, shape = MaterialTheme.shapes.small) {
-                                        Text("এসএমএস রিমাইন্ডার")
+                            }
+                        }
+                        if (party != null && b > 0) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { reminding = true }, shape = MaterialTheme.shapes.small) {
+                                    Icon(Icons.Default.Sms, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("তাগাদা পাঠান", maxLines = 1)
+                                }
+                                if (!party.isSupplier) {
+                                    OutlinedButton(onClick = { promising = true }, shape = MaterialTheme.shapes.small) {
+                                        Icon(Icons.Default.Event, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(party.promiseDate?.let { "প্রতিশ্রুত: ${promiseText(it)}" } ?: "প্রতিশ্রুত তারিখ",
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
+                                }
+                            }
+                            party.promiseDate?.let {
+                                if (!party.isSupplier && promiseOverdue(it)) {
+                                    Text("প্রতিশ্রুত তারিখ পেরিয়ে গেছে", Modifier.padding(top = 6.dp),
+                                        style = MaterialTheme.typography.bodySmall, color = Red)
                                 }
                             }
                         }
@@ -256,6 +285,9 @@ fun PartyDetailScreen(
                                 ) {
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(if (t.type == TxType.GAVE) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                                null, Modifier.size(16.dp), tint = tint)
+                                            Spacer(Modifier.width(4.dp))
                                             Pill(if (t.type == TxType.GAVE) "দিলাম" else "পেলাম", tint)
                                             Spacer(Modifier.width(8.dp))
                                             Text(timeLabel(t.date), style = MaterialTheme.typography.labelSmall,
@@ -274,6 +306,25 @@ fun PartyDetailScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (reminding && party != null) ReminderDialog(party) { reminding = false }
+    if (promising && party != null) {
+        PromiseDateDialog(party.promiseDate,
+            onPick = { ts ->
+                promising = false
+                onPromise(ts)
+                // রিমাইন্ডার দেখাতে নোটিফিকেশনের অনুমতি (Android 13+)
+                if (ts != null && !PromiseReminder.canNotify(ctx)) askNotif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            },
+            onDismiss = { promising = false })
+    }
+
+    // ছবি পূর্ণ পর্দায়
+    if (viewingPhoto) {
+        party?.photoUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            PhotoViewer(url, party?.name ?: "") { viewingPhoto = false }
         }
     }
 

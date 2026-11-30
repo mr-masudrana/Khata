@@ -75,6 +75,12 @@ object Cloudinary {
             url.replace("/image/upload/", "/image/upload/c_fill,g_auto,w_$px,h_$px,f_auto,q_auto/")
         else url
 
+    /** পূর্ণ-পর্দার ছবি দেখার জন্য বড় (ক্রপ ছাড়া) সংস্করণ */
+    fun full(url: String, px: Int = 1280): String =
+        if (url.contains("res.cloudinary.com") && url.contains("/image/upload/"))
+            url.replace("/image/upload/", "/image/upload/c_limit,w_$px,f_auto,q_auto/")
+        else url
+
     private fun compress(ctx: Context, uri: Uri, maxSide: Int = 640): ByteArray {
         val cr = ctx.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

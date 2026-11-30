@@ -1,5 +1,8 @@
 package com.example.khata.ui
 
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.SwapVert
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,9 +43,9 @@ private class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
     Tab("home", "হোম", Icons.Default.Home),
-    Tab("txns", "লেনদেন", Icons.AutoMirrored.Filled.List),
-    Tab("parties", "কাস্টমার", Icons.Default.Person),
-    Tab("more", "আরও", Icons.Default.Menu)
+    Tab("txns", "লেনদেন", Icons.Default.SwapVert),
+    Tab("parties", "কাস্টমার", Icons.Default.Groups),
+    Tab("more", "আরও", Icons.Default.MoreHoriz)
 )
 
 @Composable
@@ -59,6 +62,7 @@ fun AppNav(nav: NavHostController, uid: String) {
     val cash by vm.todayCashState.collectAsStateWithLifecycle()
     val allCash by vm.allCashState.collectAsStateWithLifecycle()
     val recent by vm.recentTxns.collectAsStateWithLifecycle()
+    val alerts by vm.alerts.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -94,7 +98,15 @@ fun AppNav(nav: NavHostController, uid: String) {
                     onAddCash = { s, a, n -> vm.addCash(s, a, n) },
                     onSeeTxns = { switchTab(nav, "txns") },
                     onSeeParties = { switchTab(nav, "parties") },
-                    onOpenProfile = { nav.navigate("profile") })
+                    onOpenProfile = { nav.navigate("profile") },
+                    alertCount = alerts.size,
+                    onOpenAlerts = { nav.navigate("alerts") })
+            }
+
+            composable("alerts") {
+                AlertsScreen(alerts,
+                    onOpenParty = { nav.navigate("party/$it") },
+                    onBack = { nav.popBackStack() })
             }
 
             composable("txns") {
@@ -136,6 +148,7 @@ fun AppNav(nav: NavHostController, uid: String) {
                     onEditParty = { n, ph -> vm.updateParty(id, n, ph) },
                     onDeleteParty = { vm.deleteParty(id); nav.popBackStack() },
                     onPhoto = { url -> vm.updatePartyPhoto(id, url) },
+                    onPromise = { ts -> vm.setPromise(id, ts) },
                     onBack = { nav.popBackStack() })
             }
 

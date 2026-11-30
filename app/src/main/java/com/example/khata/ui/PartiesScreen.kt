@@ -1,5 +1,8 @@
 package com.example.khata.ui
 
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -74,7 +77,15 @@ fun PartiesScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            ChipRow(listOf("সব", "পাব", "দেব"), filter, { filter = it }, Modifier.padding(horizontal = 16.dp))
+            FilterDropdown(
+                "ব্যালান্স",
+                listOf(
+                    FilterOption("সব", Icons.Default.FilterList),
+                    FilterOption("আমি পাব", Icons.Default.ArrowDownward),
+                    FilterOption("আমি দেব", Icons.Default.ArrowUpward)
+                ),
+                filter, { filter = it }, Modifier.padding(horizontal = 16.dp)
+            )
             Spacer(Modifier.height(8.dp))
 
             LazyColumn(
@@ -103,6 +114,12 @@ fun PartiesScreen(
                                 p.phone?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (!p.isSupplier && p.balance > 0) p.promiseDate?.let {
+                                    val late = promiseOverdue(it)
+                                    Text(if (late) "প্রতিশ্রুত: ${promiseText(it)} (পেরিয়ে গেছে)" else "প্রতিশ্রুত: ${promiseText(it)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (late) Red else MaterialTheme.colorScheme.primary)
                                 }
                             }
                             BalanceTag(p.balance)

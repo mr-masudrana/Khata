@@ -1,5 +1,7 @@
 package com.example.khata.ui
 
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -72,7 +74,10 @@ fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Un
                     Text("প্রোফাইল দেখুন/বদলান", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary)
                 }
-                TextButton(onClick = { confirmLogout = true }) { Text("লগআউট", color = Red) }
+                TextButton(onClick = { confirmLogout = true }) {
+                    BtnIcon(Icons.AutoMirrored.Filled.Logout, Red)
+                    Text("লগআউট", color = Red)
+                }
             }
         }
 
@@ -80,7 +85,7 @@ fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Un
         Text("ডাটা ও নিরাপত্তা", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
         KCard(Modifier.padding(horizontal = 16.dp)) {
-            MoreRow(Icons.Default.Share, "রিপোর্ট ও ব্যাকআপ", "PDF রিপোর্ট, ক্লাউড ব্যাকআপ ও রিস্টোর", onBackup)
+            MoreRow(Icons.Default.Backup, "রিপোর্ট ও ব্যাকআপ", "PDF রিপোর্ট, ক্লাউড ব্যাকআপ ও রিস্টোর", onBackup)
             RowDivider()
             MoreRow(Icons.Default.Lock, "নিরাপত্তা", "পিন ও ফিঙ্গারপ্রিন্ট লক", onSecurity)
         }

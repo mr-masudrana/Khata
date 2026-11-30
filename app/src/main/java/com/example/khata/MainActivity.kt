@@ -15,13 +15,16 @@ import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.rememberNavController
 import com.example.khata.data.Account
 import com.example.khata.data.AutoBackup
+import com.example.khata.data.EmailVerify
 import com.example.khata.data.PinStore
+import com.example.khata.data.PromiseReminder
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.example.khata.ui.AppNav
 import com.example.khata.ui.AuthScreen
 import com.example.khata.ui.KhataTheme
 import com.example.khata.ui.LockScreen
+import com.example.khata.ui.VerifyEmailScreen
 
 // BiometricPrompt এর জন্য ComponentActivity নয়, FragmentActivity লাগে
 class MainActivity : FragmentActivity() {
@@ -31,13 +34,21 @@ class MainActivity : FragmentActivity() {
 
     // লগইন অবস্থা — লগআউট/লগইন হলে Firebase এই listener-কে জানায়, UI নিজে বদলায়
     private var user by mutableStateOf<FirebaseUser?>(null)
-    private val authListener = FirebaseAuth.AuthStateListener { user = it.currentUser; Account.refresh(); AutoBackup.sync(applicationContext) }
+    private var otpPending by mutableStateOf(false)   // ইমেইল ভেরিফিকেশন (কনফার্মেশন লিংক) বাকি
+    private val authListener = FirebaseAuth.AuthStateListener {
+        user = it.currentUser
+        otpPending = EmailVerify.needsVerification(user)
+        Account.refresh()
+        if (!otpPending) AutoBackup.sync(applicationContext)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = PinStore(this)
         user = FirebaseAuth.getInstance().currentUser
+        otpPending = EmailVerify.needsVerification(user)
         Account.refresh()
+        PromiseReminder.schedule(applicationContext)   // প্রতিশ্রুত তারিখের দৈনিক রিমাইন্ডার
         FirebaseAuth.getInstance().addAuthStateListener(authListener)
         // স্ক্রিন ঘোরানো/ডার্ক মোড বদলের মতো কনফিগ-বদলে আনলক অবস্থা ধরে রাখা হয়।
         // নতুন চালু বা প্রসেস মরে যাওয়ার পর (savedInstanceState-এ true থাকে) লক থাকে।
@@ -54,6 +65,11 @@ class MainActivity : FragmentActivity() {
                         LockScreen(store, this@MainActivity) { locked = false }
                     } else if (u == null) {
                         AuthScreen()   // লগইন ছাড়া অ্যাপে ঢোকা যায় না
+                    } else if (otpPending) {
+                        VerifyEmailScreen {   // লিংকে ক্লিক করলে অ্যাপে ঢোকে
+                            otpPending = false
+                            AutoBackup.sync(applicationContext)
+                        }
                     } else {
                         Surface(Modifier.fillMaxSize()) { AppNav(nav, u.uid) }
                     }

@@ -1,5 +1,12 @@
 package com.example.khata.ui
 
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.TrendingUp
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -49,9 +56,18 @@ fun TransactionsScreen(
         Spacer(Modifier.height(12.dp))
 
         if (mode == 0) {
-            ChipRow(listOf("সব", "দিলাম", "পেলাম"), filter, { filter = it }, Modifier.padding(horizontal = 16.dp))
-            Spacer(Modifier.height(4.dp))
-            DateFilterBar(df, Modifier.padding(horizontal = 16.dp))
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterDropdown(
+                    "ধরন",
+                    listOf(
+                        FilterOption("সব", Icons.Default.FilterList),
+                        FilterOption("দিলাম", Icons.Default.ArrowUpward),
+                        FilterOption("পেলাম", Icons.Default.ArrowDownward)
+                    ),
+                    filter, { filter = it }
+                )
+                DateFilterBar(df)
+            }
             Spacer(Modifier.height(8.dp))
             val filtered = remember(txns, filter, df.preset, df.from, df.to) {
                 txns.filter {
@@ -92,9 +108,9 @@ fun TransactionsScreen(
                                 Spacer(Modifier.height(12.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { export(true) }, modifier = Modifier.weight(1f),
-                                        shape = MaterialTheme.shapes.medium) { Text("প্রিন্ট") }
+                                        shape = MaterialTheme.shapes.medium) { BtnIcon(Icons.Default.Print); Text("প্রিন্ট") }
                                     OutlinedButton(onClick = { export(false) }, modifier = Modifier.weight(1f),
-                                        shape = MaterialTheme.shapes.medium) { Text("PDF শেয়ার") }
+                                        shape = MaterialTheme.shapes.medium) { BtnIcon(Icons.Default.PictureAsPdf); Text("PDF শেয়ার") }
                                 }
                             }
                         }
@@ -126,9 +142,18 @@ fun TransactionsScreen(
                 }
             }
         } else {
-            ChipRow(listOf("সব", "বিক্রি", "খরচ"), cashFilter, { cashFilter = it }, Modifier.padding(horizontal = 16.dp))
-            Spacer(Modifier.height(4.dp))
-            DateFilterBar(cdf, Modifier.padding(horizontal = 16.dp))
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterDropdown(
+                    "ধরন",
+                    listOf(
+                        FilterOption("সব", Icons.Default.FilterList),
+                        FilterOption("বিক্রি", Icons.Default.TrendingUp),
+                        FilterOption("খরচ", Icons.Default.TrendingDown)
+                    ),
+                    cashFilter, { cashFilter = it }
+                )
+                DateFilterBar(cdf)
+            }
             Spacer(Modifier.height(8.dp))
 
             val cashShown = remember(allCash, cashFilter, cdf.preset, cdf.from, cdf.to) {
@@ -159,13 +184,13 @@ fun TransactionsScreen(
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = androidx.compose.ui.graphics.Color.White)
-                ) { Text("+ বিক্রি", fontWeight = FontWeight.Bold) }
+                ) { BtnIcon(Icons.Default.TrendingUp); Text("বিক্রি", fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = { dialogSale = false },
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = androidx.compose.ui.graphics.Color.White)
-                ) { Text("− খরচ", fontWeight = FontWeight.Bold) }
+                ) { BtnIcon(Icons.Default.TrendingDown); Text("খরচ", fontWeight = FontWeight.Bold) }
             }
             Spacer(Modifier.height(8.dp))
 
@@ -186,9 +211,9 @@ fun TransactionsScreen(
                                 Spacer(Modifier.height(12.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { exportCash(true) }, modifier = Modifier.weight(1f),
-                                        shape = MaterialTheme.shapes.medium) { Text("প্রিন্ট") }
+                                        shape = MaterialTheme.shapes.medium) { BtnIcon(Icons.Default.Print); Text("প্রিন্ট") }
                                     OutlinedButton(onClick = { exportCash(false) }, modifier = Modifier.weight(1f),
-                                        shape = MaterialTheme.shapes.medium) { Text("PDF শেয়ার") }
+                                        shape = MaterialTheme.shapes.medium) { BtnIcon(Icons.Default.PictureAsPdf); Text("PDF শেয়ার") }
                                 }
                             }
                         }
@@ -236,7 +261,7 @@ private fun CashRow(e: CashEntry) {
     val tint = if (e.isSale) Green else Red
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Text(if (e.isSale) "+" else "−", color = tint, fontWeight = FontWeight.Bold)
+            Icon(if (e.isSale) Icons.Default.TrendingUp else Icons.Default.TrendingDown, null, Modifier.size(20.dp), tint = tint)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

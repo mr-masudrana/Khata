@@ -9,7 +9,8 @@ data class Party(
     val phone: String? = null,
     val isSupplier: Boolean = false,   // false = কাস্টমার, true = সাপ্লায়ার
     val createdAt: Long = System.currentTimeMillis(),
-    val photoUrl: String? = null       // Cloudinary ছবির লিংক (ঐচ্ছিক)
+    val photoUrl: String? = null,      // Cloudinary ছবির লিংক (ঐচ্ছিক)
+    val promiseDate: Long? = null      // কাস্টমার যে দিন পরিশোধের কথা দিয়েছে (দিনের শুরু, স্থানীয় সময়)
 )
 
 // type: GAVE = দিলাম, GOT = পেলাম
@@ -49,7 +50,8 @@ data class PartyWithBalance(
     val phone: String?,
     val isSupplier: Boolean,
     val photoUrl: String?,
-    val balance: Long   // ধনাত্মক = আপনি পাবেন, ঋণাত্মক = আপনি দেবেন
+    val balance: Long,  // ধনাত্মক = আপনি পাবেন, ঋণাত্মক = আপনি দেবেন
+    val promiseDate: Long? = null
 )
 
 // সব পার্টির লেনদেন একসাথে দেখানোর জন্য (টেবিল নয়, শুধু কোয়েরির ফলাফল — স্কিমা বদলায় না)

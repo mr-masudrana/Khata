@@ -1,5 +1,11 @@
 package com.example.khata.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -82,22 +88,28 @@ class DateFilter(preset: Int = 0, from: Long = 0L, to: Long = 0L) {
 fun rememberDateFilter(initialPreset: Int = 0): DateFilter =
     rememberSaveable(saver = DateFilter.Saver) { DateFilter(initialPreset) }
 
-/** চিপের সারি: সব সময় · আজ · গত ৭ দিন · এই মাস · তারিখ বাছুন */
+/** তারিখ ফিল্টারের ড্রপডাউন: সব সময় · আজ · গত ৭ দিন · এই মাস · তারিখ বাছুন */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateFilterBar(f: DateFilter, modifier: Modifier = Modifier) {
     var picking by remember { mutableStateOf(false) }
     val names = listOf("সব সময়", "আজ", "গত ৭ দিন", "এই মাস")
+    val icons = listOf(Icons.Default.History, Icons.Default.Today, Icons.Default.DateRange, Icons.Default.CalendarMonth)
 
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FilterButton(
+        label = f.label(),
+        icon = Icons.Default.CalendarMonth,
+        active = f.preset != 0,
+        modifier = modifier
+    ) { close ->
         names.forEachIndexed { i, n ->
-            FilterChip(selected = f.preset == i, onClick = { f.preset = i }, label = { Text(n) })
+            FilterMenuItem(n, icons[i], f.preset == i) { f.preset = i; close() }
         }
-        FilterChip(
-            selected = f.preset == 4,
-            onClick = { picking = true },
-            label = { Text(if (f.preset == 4) f.label() else "তারিখ বাছুন") }
-        )
+        HorizontalDivider()
+        FilterMenuItem(
+            if (f.preset == 4) f.label() else "তারিখ বাছুন",
+            Icons.Default.Event, f.preset == 4
+        ) { close(); picking = true }
     }
 
     if (picking) {

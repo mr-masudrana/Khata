@@ -14,6 +14,20 @@ interface LedgerDao {
     @Query("UPDATE parties SET name = :name, phone = :phone WHERE id = :id")
     suspend fun updatePartyInfo(id: Long, name: String, phone: String?)
 
+    @Query("UPDATE parties SET promiseDate = :ts WHERE id = :id")
+    suspend fun updatePartyPromise(id: Long, ts: Long?)
+
+    // রিমাইন্ডারের জন্য: প্রতিশ্রুত তারিখ [from, to]-এর মধ্যে এবং এখনো বাকি আছে এমন কাস্টমার
+    @Query("""
+        SELECT p.id, p.name, p.phone, p.isSupplier, p.photoUrl,
+        COALESCE(SUM(CASE WHEN t.type = 'GAVE' THEN t.amount
+                          WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance, p.promiseDate AS promiseDate
+        FROM parties p LEFT JOIN transactions t ON t.partyId = p.id
+        WHERE p.isSupplier = 0 AND p.promiseDate IS NOT NULL AND p.promiseDate BETWEEN :from AND :to
+        GROUP BY p.id HAVING balance > 0 ORDER BY p.promiseDate
+    """)
+    suspend fun promisesDue(from: Long, to: Long): List<PartyWithBalance>
+
     @Query("UPDATE parties SET photoUrl = :url WHERE id = :id")
     suspend fun updatePartyPhoto(id: Long, url: String?)
 
@@ -25,7 +39,7 @@ interface LedgerDao {
     @Query("""
         SELECT p.id, p.name, p.phone, p.isSupplier, p.photoUrl,
         COALESCE(SUM(CASE WHEN t.type = 'GAVE' THEN t.amount
-                          WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance
+                          WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance, p.promiseDate AS promiseDate
         FROM parties p LEFT JOIN transactions t ON t.partyId = p.id
         WHERE p.isSupplier = :supplier
         GROUP BY p.id ORDER BY p.name
@@ -54,7 +68,7 @@ interface LedgerDao {
     @Query("""
         SELECT p.id, p.name, p.phone, p.isSupplier, p.photoUrl,
         COALESCE(SUM(CASE WHEN t.type = 'GAVE' THEN t.amount
-                          WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance
+                          WHEN t.type = 'GOT' THEN -t.amount END), 0) AS balance, p.promiseDate AS promiseDate
         FROM parties p LEFT JOIN transactions t ON t.partyId = p.id
         WHERE p.id = :id GROUP BY p.id
     """)
@@ -63,6 +77,7 @@ interface LedgerDao {
     // ব্যাকআপ / রিস্টোর
     @Query("SELECT * FROM parties") suspend fun allParties(): List<Party>
     @Query("SELECT * FROM transactions") suspend fun allTxns(): List<Txn>
+    @Query("SELECT * FROM transactions") fun allTxnsFlow(): Flow<List<Txn>>
     @Query("SELECT * FROM cash_entries") suspend fun allCash(): List<CashEntry>
     @Query("DELETE FROM transactions") suspend fun clearTxns()
     @Query("DELETE FROM parties") suspend fun clearParties()
