@@ -44,6 +44,18 @@ data class CashEntry(
     val date: Long = System.currentTimeMillis()
 )
 
+// এডিট/ডিলিট/ইমপোর্টের ইতিহাস। action: EDIT | DELETE | IMPORT; entity: TXN | PARTY | DATA
+@Entity(tableName = "audit_log")
+data class AuditEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val ts: Long = System.currentTimeMillis(),
+    val action: String,
+    val entity: String,
+    val partyId: Long? = null,     // পার্টি মুছে গেলেও ইতিহাস থাকে, তাই ForeignKey নেই
+    val partyName: String,
+    val summary: String
+)
+
 data class PartyWithBalance(
     val id: Long,
     val name: String,

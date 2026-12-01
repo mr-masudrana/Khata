@@ -58,8 +58,17 @@ interface LedgerDao {
     """)
     fun allTxnsWithParty(): Flow<List<TxnWithParty>>
 
+    // লেনদেন ট্যাব ও PDF রিপোর্টের জন্য — কোনো সীমা নেই, নইলে পুরনো তারিখের ফিল্টার/মোট ভুল আসে
+    @Query("""
+        SELECT t.id AS id, t.partyId AS partyId, t.type AS type, t.amount AS amount,
+               t.note AS note, t.date AS date, p.name AS partyName, p.isSupplier AS isSupplier, p.photoUrl AS partyPhoto
+        FROM transactions t INNER JOIN parties p ON p.id = t.partyId
+        ORDER BY t.date DESC, t.id DESC
+    """)
+    fun allTxnsWithPartyAll(): Flow<List<TxnWithParty>>
+
     // ক্যাশবক্স ট্যাবে তারিখ ফিল্টারের জন্য সব এন্ট্রি (নতুন আগে)
-    @Query("SELECT * FROM cash_entries ORDER BY date DESC, id DESC LIMIT 2000")
+    @Query("SELECT * FROM cash_entries ORDER BY date DESC, id DESC")
     fun cashEntriesFlow(): Flow<List<CashEntry>>
 
     @Query("SELECT * FROM cash_entries WHERE date BETWEEN :from AND :to ORDER BY date DESC")
@@ -74,7 +83,18 @@ interface LedgerDao {
     """)
     fun partyWithBalance(id: Long): Flow<PartyWithBalance?>
 
+    // ইতিহাস (নতুন আগে)
+    @Insert suspend fun insertAudit(a: AuditEntry): Long
+    @Query("SELECT * FROM audit_log ORDER BY ts DESC, id DESC LIMIT 1000")
+    fun auditFlow(): Flow<List<AuditEntry>>
+    @Query("SELECT * FROM transactions WHERE id = :id") suspend fun txnById(id: Long): Txn?
+    @Query("SELECT * FROM parties WHERE id = :id") suspend fun partyById(id: Long): Party?
+    @Query("SELECT COUNT(*) FROM transactions WHERE partyId = :id") suspend fun txnCountFor(id: Long): Int
+
     // ব্যাকআপ / রিস্টোর
+    @Query("SELECT * FROM audit_log ORDER BY id") suspend fun allAudit(): List<AuditEntry>
+    @Query("DELETE FROM audit_log") suspend fun clearAudit()
+    @Insert suspend fun insertAudits(l: List<AuditEntry>)
     @Query("SELECT * FROM parties") suspend fun allParties(): List<Party>
     @Query("SELECT * FROM transactions") suspend fun allTxns(): List<Txn>
     @Query("SELECT * FROM transactions") fun allTxnsFlow(): Flow<List<Txn>>

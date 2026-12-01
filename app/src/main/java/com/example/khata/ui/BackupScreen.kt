@@ -40,6 +40,7 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
     var last by remember { mutableStateOf<Long?>(null) }
     var confirmRestore by remember { mutableStateOf(false) }
     var showOld by remember { mutableStateOf(false) }
+    var confirmBackup by remember { mutableStateOf<String?>(null) }
     var oldPass by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { last = BackupManager.lastBackupOrNull() }
@@ -56,6 +57,28 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
         finally { busy = false }
         last = BackupManager.lastBackupOrNull()
         autoAt = AutoBackup.lastAutoAt(ctx, uid); autoProblem = AutoBackup.lastProblem(ctx, uid)
+    }
+
+    fun doBackup() = launchOp("ব্যাকআপ সম্পন্ন") { AutoBackup.markDone(ctx, uid, BackupManager.upload(db)) }
+
+    // ক্লাউডে আগের ব্যাকআপ আছে অথচ এই ফোন ফাঁকা/ক্লাউডের সাথে মেলানো নয় — ওভাররাইটের আগে সতর্ক করি
+    fun tryBackup() {
+        scope.launch {
+            busy = true; msg = ""
+            val warn: String? = try {
+                val d = db.dao()
+                val empty = d.allParties().isEmpty() && d.allCash().isEmpty()
+                val cloud = BackupManager.head()?.updatedAt != null
+                when {
+                    cloud && empty -> "এই ফোনে এখন কোনো হিসাব নেই, কিন্তু ক্লাউডে আগের ব্যাকআপ আছে। এখন ব্যাকআপ নিলে ক্লাউডের পুরনো হিসাব মুছে ফাঁকা ডাটা বসে যাবে। আগে \"ব্যাকআপ থেকে ফিরিয়ে আনুন\" চাপুন।"
+                    cloud && !AutoBackup.hasBaseline(ctx, uid) -> "এই ফোন ক্লাউডের ব্যাকআপের সাথে মেলানো হয়নি। এখন ব্যাকআপ নিলে ক্লাউডের পুরনো ব্যাকআপ এই ফোনের ডাটা দিয়ে বদলে যাবে। নিশ্চিত?"
+                    else -> null
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { null }       // নেটওয়ার্ক ত্রুটি — আপলোড নিজেই ব্যর্থ হয়ে জানাবে
+            finally { busy = false }
+            if (warn != null) confirmBackup = warn else doBackup()
+        }
     }
 
     Scaffold(
@@ -105,7 +128,7 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
 
                     Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = MaterialTheme.shapes.medium,
-                        onClick = { launchOp("ব্যাকআপ সম্পন্ন") { AutoBackup.markDone(ctx, uid, BackupManager.upload(db)) } }) {
+                        onClick = { tryBackup() }) {
                         Text("এখনই ব্যাকআপ নিন")
                     }
                     OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -172,6 +195,16 @@ fun BackupScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBal
                 Text(msg, color = if (msg.startsWith("ব্যর্থ")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             }
         }
+    }
+
+    confirmBackup?.let { warn ->
+        AlertDialog(
+            onDismissRequest = { confirmBackup = null },
+            title = { Text("ব্যাকআপ নেওয়ার আগে সতর্কতা") },
+            text = { Text(warn) },
+            confirmButton = { TextButton(onClick = { confirmBackup = null; doBackup() }) { Text("তবুও ব্যাকআপ নিন") } },
+            dismissButton = { TextButton(onClick = { confirmBackup = null }) { Text("বাতিল") } }
+        )
     }
 
     if (confirmRestore) {

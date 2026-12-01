@@ -25,6 +25,7 @@ import com.example.khata.ui.AuthScreen
 import com.example.khata.ui.KhataTheme
 import com.example.khata.ui.LockScreen
 import com.example.khata.ui.VerifyEmailScreen
+import com.example.khata.ui.cleanOldExports
 
 // BiometricPrompt এর জন্য ComponentActivity নয়, FragmentActivity লাগে
 class MainActivity : FragmentActivity() {
@@ -48,6 +49,7 @@ class MainActivity : FragmentActivity() {
         user = FirebaseAuth.getInstance().currentUser
         otpPending = EmailVerify.needsVerification(user)
         Account.refresh()
+        Thread { runCatching { cleanOldExports(applicationContext) } }.start()   // পুরনো এক্সপোর্ট/PDF মুছে ফেলা
         PromiseReminder.schedule(applicationContext)   // প্রতিশ্রুত তারিখের দৈনিক রিমাইন্ডার
         FirebaseAuth.getInstance().addAuthStateListener(authListener)
         // স্ক্রিন ঘোরানো/ডার্ক মোড বদলের মতো কনফিগ-বদলে আনলক অবস্থা ধরে রাখা হয়।

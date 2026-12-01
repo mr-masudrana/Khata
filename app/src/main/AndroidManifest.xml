@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- শুধু কন্টাক্টের ছবি সরাসরি পড়া না গেলে একবার চাওয়া হয়; নাম/নম্বরের জন্য লাগে না -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <application
         android:allowBackup="false"

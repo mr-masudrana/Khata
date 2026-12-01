@@ -11,7 +11,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,7 +30,7 @@ import com.example.khata.data.GoogleAuth
 import kotlinx.coroutines.launch
 
 @Composable
-fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Unit) {
+fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Unit, onData: () -> Unit = {}, onHistory: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmLogout by remember { mutableStateOf(false) }
@@ -86,6 +88,10 @@ fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Un
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
         KCard(Modifier.padding(horizontal = 16.dp)) {
             MoreRow(Icons.Default.Backup, "রিপোর্ট ও ব্যাকআপ", "PDF রিপোর্ট, ক্লাউড ব্যাকআপ ও রিস্টোর", onBackup)
+            RowDivider()
+            MoreRow(Icons.Default.TableChart, "Excel / CSV", "এক্সপোর্ট ও ইমপোর্ট", onData)
+            RowDivider()
+            MoreRow(Icons.Default.History, "পরিবর্তনের ইতিহাস", "কোন লেনদেন কখন বদলেছে বা মুছেছে", onHistory)
             RowDivider()
             MoreRow(Icons.Default.Lock, "নিরাপত্তা", "পিন ও ফিঙ্গারপ্রিন্ট লক", onSecurity)
         }

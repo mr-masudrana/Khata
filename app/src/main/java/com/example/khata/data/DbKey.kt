@@ -2,6 +2,8 @@ package com.example.khata.data
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import java.security.UnrecoverableKeyException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.GeneralSecurityException
@@ -49,13 +51,25 @@ object DbKey {
         val app = ctx.applicationContext
         val prefs = app.getSharedPreferences("dbkey", Context.MODE_PRIVATE)
         val stored = prefs.getString("k", null) ?: return fresh(app, prefs)
-        return try {
-            val raw = Base64.decode(stored, Base64.NO_WRAP)
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
-            c.doFinal(raw, 12, raw.size - 12)
-        } catch (e: GeneralSecurityException) {
-            fresh(app, prefs)
+        var last: Exception? = null
+        repeat(3) { attempt ->
+            try {
+                val raw = Base64.decode(stored, Base64.NO_WRAP)
+                val c = Cipher.getInstance("AES/GCM/NoPadding")
+                c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+                return c.doFinal(raw, 12, raw.size - 12)
+            } catch (e: Exception) {
+                // কী সত্যিই হারিয়েছে/অকেজো — শুধু তখনই নতুন করে শুরু (ক্লাউড ব্যাকআপ থেকে ফেরানো যাবে)
+                if (isPermanent(e)) return fresh(app, prefs)
+                // অন্য ত্রুটি (Keystore সাময়িক সমস্যা ইত্যাদি) — হিসাব না মুছে আবার চেষ্টা
+                last = e
+                if (attempt < 2) Thread.sleep(300)
+            }
         }
+        throw IllegalStateException("সুরক্ষা কী পড়া যায়নি। ফোন রিস্টার্ট করে আবার চেষ্টা করুন (আপনার হিসাব মোছা হয়নি)", last)
     }
+
+    private fun isPermanent(e: Exception) =
+        e is KeyPermanentlyInvalidatedException || e is UnrecoverableKeyException ||
+            e is javax.crypto.BadPaddingException || e is IllegalArgumentException
 }

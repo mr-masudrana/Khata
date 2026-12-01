@@ -16,7 +16,7 @@ class Converters {
 }
 
 // স্কিমা বদলালে version বাড়িয়ে Migration লিখুন (fallbackToDestructiveMigration দেবেন না — হিসাব মুছে যাবে)
-@Database(entities = [Party::class, Txn::class, CashEntry::class], version = 3, exportSchema = true)
+@Database(entities = [Party::class, Txn::class, CashEntry::class, AuditEntry::class], version = 4, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): LedgerDao
@@ -41,6 +41,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // v3 → v4: এডিট/ডিলিট ইতিহাসের টেবিল (পুরনো হিসাব অক্ষত থাকে)
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `audit_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`ts` INTEGER NOT NULL, `action` TEXT NOT NULL, `entity` TEXT NOT NULL, `partyId` INTEGER, " +
+                    "`partyName` TEXT NOT NULL, `summary` TEXT NOT NULL)")
+            }
+        }
+
         /** বন্ধ/মোছার পর বাড়ে — ViewModel-এর কী-তে মিশিয়ে পুরনো (বন্ধ) ডাটাবেসের ViewModel এড়ানো হয় */
         @Volatile var generation: Int = 0
             private set
@@ -62,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
             val name = fileName(uid)
             claimLegacy(app, name)
             val db = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .openHelperFactory(SupportOpenHelperFactory(DbKey.passphrase(app)))
                 .build()
             migratePlainIfAny(app, db)
@@ -97,6 +106,7 @@ abstract class AppDatabase : RoomDatabase() {
             val app = ctx.applicationContext
             closeAll()
             app.databaseList().filter { it.startsWith(ENC_PREFIX) }.forEach { app.deleteDatabase(it) }
+            AutoBackup.resetAfterWipe(app)   // ক্লাউডের পুরনো ব্যাকআপ যেন ফাঁকা/ছোট ডাটা দিয়ে ওভাররাইট না হয়
         }
 
         /** পিন-ভুলে-যাওয়ার রিসেট: এই ফোনের সব লোকাল হিসাব (সব অ্যাকাউন্টের) মোছে */
@@ -112,7 +122,7 @@ abstract class AppDatabase : RoomDatabase() {
         private fun migratePlainIfAny(app: Context, enc: AppDatabase) {
             if (!app.getDatabasePath(PLAIN_NAME).exists()) return
             runBlocking(Dispatchers.IO) {
-                val plain = Room.databaseBuilder(app, AppDatabase::class.java, PLAIN_NAME).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+                val plain = Room.databaseBuilder(app, AppDatabase::class.java, PLAIN_NAME).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
                 try {
                     val s = plain.dao()
                     val parties = s.allParties(); val txns = s.allTxns(); val cash = s.allCash()

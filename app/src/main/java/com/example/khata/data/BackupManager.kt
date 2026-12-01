@@ -24,7 +24,7 @@ object BackupManager {
     private const val MAX_CHUNKS = 30          // একটি ব্যাচে ১০MB সীমা এড়াতে
     private const val TIMEOUT_MS = 30_000L
 
-    private class Snapshot(val parties: List<Party>, val txns: List<Txn>, val cash: List<CashEntry>)
+    private class Snapshot(val parties: List<Party>, val txns: List<Txn>, val cash: List<CashEntry>, val audit: List<AuditEntry>?)
 
     private fun uid() = FirebaseAuth.getInstance().currentUser?.uid ?: error("আগে লগইন করুন")
     private fun doc() = FirebaseFirestore.getInstance().collection("backups").document(uid())
@@ -36,7 +36,7 @@ object BackupManager {
 
     suspend fun export(db: AppDatabase): String {
         val d = db.dao()
-        val parties = d.allParties(); val txns = d.allTxns(); val cash = d.allCash()
+        val parties = d.allParties(); val txns = d.allTxns(); val cash = d.allCash(); val audit = d.allAudit()
         return withContext(Dispatchers.Default) {
             val root = JSONObject().put("version", 1)
             root.put("parties", JSONArray().also { a -> parties.forEach {
@@ -50,6 +50,9 @@ object BackupManager {
             root.put("cash", JSONArray().also { a -> cash.forEach {
                 a.put(JSONObject().put("id", it.id).put("isSale", it.isSale).put("amount", it.amount)
                     .put("note", it.note ?: JSONObject.NULL).put("date", it.date)) } })
+            root.put("audit", JSONArray().also { a -> audit.forEach {
+                a.put(JSONObject().put("id", it.id).put("ts", it.ts).put("action", it.action).put("entity", it.entity)
+                    .put("partyId", it.partyId ?: JSONObject.NULL).put("partyName", it.partyName).put("summary", it.summary)) } })
             root.toString()
         }
     }
@@ -66,7 +69,11 @@ object BackupManager {
                 it.getLong("amount"), it.str("note"), it.getLong("date")) }
         val cash = root.getJSONArray("cash").let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
             CashEntry(it.getLong("id"), it.getBoolean("isSale"), it.getLong("amount"), it.str("note"), it.getLong("date")) }
-        return Snapshot(parties, txns, cash)
+        // পুরনো ব্যাকআপে "audit" নেই — তখন null (রিস্টোরে বর্তমান ইতিহাস অক্ষত থাকে)
+        val audit = if (root.has("audit")) root.getJSONArray("audit").let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
+            AuditEntry(it.getLong("id"), it.getLong("ts"), it.getString("action"), it.getString("entity"),
+                if (it.isNull("partyId")) null else it.getLong("partyId"), it.getString("partyName"), it.getString("summary")) } else null
+        return Snapshot(parties, txns, cash, audit)
     }
 
     suspend fun restore(db: AppDatabase, json: String) {
@@ -75,6 +82,7 @@ object BackupManager {
             val d = db.dao()
             d.clearTxns(); d.clearParties(); d.clearCash()
             d.insertParties(s.parties); d.insertTxns(s.txns); d.insertCashes(s.cash)
+            if (s.audit != null) { d.clearAudit(); d.insertAudits(s.audit) }
         }
     }
 

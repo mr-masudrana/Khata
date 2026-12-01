@@ -5,7 +5,10 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -50,6 +53,26 @@ private val tabs = listOf(
 
 @Composable
 fun AppNav(nav: NavHostController, uid: String) {
+    // ডাটাবেস (Keystore, মাইগ্রেশনসহ) আগে ব্যাকগ্রাউন্ডে খুলি — মেইন থ্রেড আটকে ANR যেন না হয়
+    val appCtx = LocalContext.current
+    var dbReady by remember(uid) { mutableStateOf(false) }
+    var dbError by remember(uid) { mutableStateOf<String?>(null) }
+    LaunchedEffect(uid) {
+        try {
+            withContext(Dispatchers.IO) { AppDatabase.forUser(appCtx, uid) }
+            dbReady = true
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { dbError = e.message ?: "ডাটাবেস খোলা যায়নি" }
+    }
+    if (!dbReady) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val err = dbError
+            if (err != null) Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(24.dp))
+            else CircularProgressIndicator()
+        }
+        return
+    }
+
     // অ্যাকাউন্ট (ও ডাটাবেস-জেনারেশন) অনুযায়ী আলাদা ViewModel — এক অ্যাকাউন্টের ডাটা অন্যটিতে দেখায় না
     val vm: LedgerViewModel = viewModel(key = "${uid}_${AppDatabase.generation}")
     RestorePrompt(uid)
@@ -60,7 +83,6 @@ fun AppNav(nav: NavHostController, uid: String) {
     val customers by vm.customers.collectAsStateWithLifecycle()
     val suppliers by vm.suppliers.collectAsStateWithLifecycle()
     val cash by vm.todayCashState.collectAsStateWithLifecycle()
-    val allCash by vm.allCashState.collectAsStateWithLifecycle()
     val recent by vm.recentTxns.collectAsStateWithLifecycle()
     val alerts by vm.alerts.collectAsStateWithLifecycle()
 
@@ -110,7 +132,10 @@ fun AppNav(nav: NavHostController, uid: String) {
             }
 
             composable("txns") {
-                TransactionsScreen(recent, allCash,
+                // সীমাহীন তালিকা শুধু এই ট্যাব খোলা থাকলেই লোড হয়
+                val allTxns by vm.allTxnsState.collectAsStateWithLifecycle()
+                val allCash by vm.allCashState.collectAsStateWithLifecycle()
+                TransactionsScreen(allTxns, allCash,
                     onOpenParty = { nav.navigate("party/$it") },
                     onAddCash = { s, a, n -> vm.addCash(s, a, n) })
             }
@@ -125,13 +150,17 @@ fun AppNav(nav: NavHostController, uid: String) {
                 MoreScreen(
                     onProfile = { nav.navigate("profile") },
                     onBackup = { nav.navigate("backup") },
-                    onSecurity = { nav.navigate("security") })
+                    onSecurity = { nav.navigate("security") },
+                    onData = { nav.navigate("data") },
+                    onHistory = { nav.navigate("history") })
             }
+            composable("data") { DataScreen(onBack = { nav.popBackStack() }) }
+            composable("history") { HistoryScreen(onBack = { nav.popBackStack() }) }
 
             composable("add/{supplier}", listOf(navArgument("supplier") { type = NavType.BoolType })) {
                 val supplier = it.arguments?.getBoolean("supplier") ?: false
                 AddPartyScreen(supplier,
-                    onSave = { n, p -> vm.addParty(n, p, supplier); nav.popBackStack() },
+                    onSave = { n, p, photo -> vm.addParty(n, p, supplier, photo); nav.popBackStack() },
                     onBack = { nav.popBackStack() })
             }
 
@@ -194,8 +223,10 @@ private fun RestorePrompt(uid: String) {
     LaunchedEffect(uid) {
         val prefs = ctx.getSharedPreferences("restore_prompt", Context.MODE_PRIVATE)
         if (prefs.getBoolean(uid, false)) return@LaunchedEffect
-        val dao = AppDatabase.forUser(ctx, uid).dao()
-        val empty = withContext(Dispatchers.IO) { dao.allParties().isEmpty() && dao.allCash().isEmpty() }
+        val empty = withContext(Dispatchers.IO) {
+            val dao = AppDatabase.forUser(ctx, uid).dao()
+            dao.allParties().isEmpty() && dao.allCash().isEmpty()
+        }
         if (!empty) { markDone(); return@LaunchedEffect }
         val head = BackupManager.headOrNull()
         if (head?.updatedAt != null && !head.legacyEncrypted) offer = head.updatedAt

@@ -44,6 +44,19 @@ object AutoBackup {
     fun hasBaseline(ctx: Context, uid: String) = prefs(ctx).getBoolean("${uid}_base", false)
     fun markBaseline(ctx: Context, uid: String) { prefs(ctx).edit().putBoolean("${uid}_base", true).apply() }
 
+    /**
+     * লোকাল ডাটাবেস মুছে গেলে (পিন রিসেট / Keystore কী নষ্ট) — আগের "ক্লাউডের সাথে মেলানো" তথ্য আর সত্য নয়।
+     * না মুছলে নতুন অল্প ডাটা দিয়ে অটো ব্যাকআপ ক্লাউডের পুরো ব্যাকআপ ওভাররাইট করত এবং রিস্টোর প্রম্পট আসত না।
+     */
+    fun resetAfterWipe(ctx: Context) {
+        val app = ctx.applicationContext
+        val p = prefs(app)
+        val e = p.edit()
+        p.all.keys.filter { it.endsWith("_base") || it.endsWith("_hash") || it.endsWith("_auto_at") }.forEach { e.remove(it) }
+        e.apply()
+        app.getSharedPreferences("restore_prompt", Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
     fun lastHash(ctx: Context, uid: String): String? = prefs(ctx).getString("${uid}_hash", null)
 
     /** সফল ব্যাকআপের (হাতে বা অটো) পর */
