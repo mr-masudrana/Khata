@@ -1,5 +1,6 @@
 package com.example.khata.data
 
+import android.app.NotificationManager
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -11,11 +12,13 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
-import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * প্রতিদিন রাতে (প্রায় ২টা) নিজে নিজে ক্লাউড ব্যাকআপ। সেটিংস অ্যাকাউন্ট অনুযায়ী আলাদা।
+ * নিজে নিজে ক্লাউড ব্যাকআপ — প্রতি ১/৩/৬/১২/২৪ ঘণ্টা পর (ডিফল্ট ২৪)। সেটিংস অ্যাকাউন্ট অনুযায়ী আলাদা।
  * - "শুধু Wi-Fi" চালু থাকলে মোবাইল ডাটায় চলে না (UNMETERED নেটওয়ার্ক লাগে)
  * - কোনো পরিবর্তন না থাকলে আপলোড হয় না
  * - নিরাপত্তা: ফাঁকা ফোনের ডাটা দিয়ে ক্লাউডের পুরনো ব্যাকআপ কখনো মুছে ফেলে না (নিচে "baseline" দেখুন)
@@ -25,7 +28,41 @@ object AutoBackup {
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("autobackup", Context.MODE_PRIVATE)
 
     fun isEnabled(ctx: Context, uid: String) = prefs(ctx).getBoolean("${uid}_on", true)
+    /** কত ঘণ্টা পর পর অটো ব্যাকআপ; এই পাঁচটি মানের একটি */
+    val INTERVALS = listOf(1, 3, 6, 12, 24)
+    fun intervalHours(ctx: Context, uid: String): Int =
+        prefs(ctx).getInt("${uid}_hours", 24).let { if (it in INTERVALS) it else 24 }
+    fun setIntervalHours(ctx: Context, uid: String, h: Int) {
+        prefs(ctx).edit().putInt("${uid}_hours", if (h in INTERVALS) h else 24).apply()
+        sync(ctx, replace = true)
+    }
+
     fun wifiOnly(ctx: Context, uid: String) = prefs(ctx).getBoolean("${uid}_wifi", true)
+
+    /** অটো ব্যাকআপের ফল (সফল/সমস্যা) নোটিফিকেশনে জানানো হবে কি — বন্ধ করলে ফোনেও আসে না, তালিকাতেও যোগ হয় না */
+    fun notifyEnabled(ctx: Context, uid: String) = prefs(ctx).getBoolean("${uid}_notify", true)
+    fun setNotify(ctx: Context, uid: String, v: Boolean) { prefs(ctx).edit().putBoolean("${uid}_notify", v).apply() }
+
+    private fun nowText() = SimpleDateFormat("dd/MM/yyyy hh:mm a", Locale("bn")).format(Date())
+
+    /** আপলোড সফল হলে: ফোনে নিঃশব্দ নোটিফিকেশন + নোটিফিকেশন পাতায় লাইন */
+    internal fun announceDone(ctx: Context, uid: String) {
+        if (!notifyEnabled(ctx, uid)) return
+        val body = "আপনার হিসাব ক্লাউডে ব্যাকআপ হয়েছে — ${nowText()}"
+        AppNotifications.add(ctx, AppNotifications.BACKUP_OK, "অটো ব্যাকআপ সম্পন্ন", body, uid = uid)
+        AppNotifications.push(ctx, AppNotifications.CH_BACKUP_OK, "অটো ব্যাকআপ (সফল)", NotificationManager.IMPORTANCE_LOW,
+            AppNotifications.ID_BACKUP_OK, "অটো ব্যাকআপ সম্পন্ন", body, android.R.drawable.stat_sys_upload_done)
+    }
+
+    /** ব্যাকআপ হয়নি / আগে কিছু করতে হবে: একই সমস্যা দিনে একবারই জানানো হয় */
+    internal fun announceProblem(ctx: Context, uid: String, problem: String) {
+        if (!notifyEnabled(ctx, uid)) return
+        val day = System.currentTimeMillis() / (24L * 60 * 60 * 1000)
+        val fresh = AppNotifications.add(ctx, AppNotifications.BACKUP_PROBLEM, "অটো ব্যাকআপ হয়নি", problem,
+            uid = uid, key = "bp_${uid}_${problem.hashCode()}_$day")
+        if (fresh) AppNotifications.push(ctx, AppNotifications.CH_BACKUP_PROBLEM, "অটো ব্যাকআপ (সমস্যা)", NotificationManager.IMPORTANCE_DEFAULT,
+            AppNotifications.ID_BACKUP_PROBLEM, "অটো ব্যাকআপ হয়নি", problem, android.R.drawable.stat_notify_error)
+    }
 
     fun setEnabled(ctx: Context, uid: String, v: Boolean) {
         prefs(ctx).edit().putBoolean("${uid}_on", v).apply()
@@ -75,15 +112,6 @@ object AutoBackup {
     fun lastAutoAt(ctx: Context, uid: String): Long = prefs(ctx).getLong("${uid}_auto_at", 0L)
     fun lastProblem(ctx: Context, uid: String): String? = prefs(ctx).getString("${uid}_problem", null)
 
-    private fun delayToNextNight(): Long {
-        val now = System.currentTimeMillis()
-        val c = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 2); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= now + 60 * 60 * 1000L) add(Calendar.DAY_OF_YEAR, 1)
-        }
-        return c.timeInMillis - now
-    }
-
     /** বর্তমান অ্যাকাউন্টের সেটিংস অনুযায়ী কাজ নির্ধারণ/বাতিল (লগইন-লগআউট ও অ্যাপ চালুর সময় ডাকা হয়) */
     fun sync(ctx: Context, replace: Boolean = false) {
         val app = ctx.applicationContext
@@ -95,17 +123,18 @@ object AutoBackup {
             return
         }
         val wifi = wifiOnly(app, uid)
-        val sig = "$uid|$wifi"
-        // অ্যাকাউন্ট বা Wi-Fi সেটিং বদলালে নতুন করে নির্ধারণ; নইলে চলতি সময়সূচি অক্ষত
+        val hours = intervalHours(app, uid)
+        val sig = "$uid|$wifi|$hours"
+        // অ্যাকাউন্ট, Wi-Fi বা সময়-ব্যবধান বদলালে নতুন করে নির্ধারণ; নইলে চলতি সময়সূচি অক্ষত
         val needReplace = replace || prefs(app).getString("sched_sig", null) != sig
-        val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(24, TimeUnit.HOURS)
+        val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(hours.toLong(), TimeUnit.HOURS)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(if (wifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
                     .setRequiresBatteryNotLow(true)
                     .build()
             )
-            .setInitialDelay(delayToNextNight(), TimeUnit.MILLISECONDS)
+            .setInitialDelay(15, TimeUnit.MINUTES)   // সেটিং বদলের একটু পরেই প্রথম ব্যাকআপ, তারপর প্রতি N ঘণ্টা
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
             .build()
         wm.enqueueUniquePeriodicWork(
@@ -134,7 +163,9 @@ class AutoBackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             // এই ফোন ক্লাউডের সাথে মেলানো না থাকলে: ক্লাউডে আগের ব্যাকআপ থাকলে ওভাররাইট না করে থামি
             if (!AutoBackup.hasBaseline(ctx, uid)) {
                 if (BackupManager.head()?.updatedAt != null) {      // নেটওয়ার্ক ত্রুটিতে exception → নিচে retry
-                    AutoBackup.record(ctx, uid, "ক্লাউডে আগের ব্যাকআপ আছে। আগে \"ফিরিয়ে আনুন\" বা \"এখনই ব্যাকআপ নিন\" চাপুন, তারপর অটো ব্যাকআপ চলবে")
+                    val msg = "ক্লাউডে আগের ব্যাকআপ আছে। আগে \"ফিরিয়ে আনুন\" বা \"এখনই ব্যাকআপ নিন\" চাপুন, তারপর অটো ব্যাকআপ চলবে"
+                    AutoBackup.record(ctx, uid, msg)
+                    AutoBackup.announceProblem(ctx, uid, msg)
                     return Result.success()
                 }
             }
@@ -146,12 +177,18 @@ class AutoBackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             }
             BackupManager.uploadJson(json)
             AutoBackup.markDone(ctx, uid, hash, auto = true)
+            AutoBackup.announceDone(ctx, uid)
             Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            AutoBackup.record(ctx, uid, "ব্যাকআপ হয়নি: ${e.message}")
-            if (runAttemptCount < 3) Result.retry() else Result.success()   // পরের দিন আবার চেষ্টা হবে
+            val msg = "ব্যাকআপ হয়নি: ${e.message}"
+            AutoBackup.record(ctx, uid, msg)
+            if (runAttemptCount < 3) Result.retry()
+            else {
+                AutoBackup.announceProblem(ctx, uid, msg)   // বারবার চেষ্টার পর হাল ছাড়লে তবেই জানাই (প্রতি চেষ্টায় বিরক্ত নয়)
+                Result.success()                            // পরের দিন আবার চেষ্টা হবে
+            }
         }
     }
 }

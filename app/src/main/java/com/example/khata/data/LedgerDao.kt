@@ -85,7 +85,7 @@ interface LedgerDao {
 
     // ইতিহাস (নতুন আগে)
     @Insert suspend fun insertAudit(a: AuditEntry): Long
-    @Query("SELECT * FROM audit_log ORDER BY ts DESC, id DESC LIMIT 1000")
+    @Query("SELECT * FROM audit_log ORDER BY ts DESC, id DESC LIMIT 2000")
     fun auditFlow(): Flow<List<AuditEntry>>
     @Query("SELECT * FROM transactions WHERE id = :id") suspend fun txnById(id: Long): Txn?
     @Query("SELECT * FROM parties WHERE id = :id") suspend fun partyById(id: Long): Party?
@@ -105,4 +105,13 @@ interface LedgerDao {
     @Insert suspend fun insertParties(l: List<Party>)
     @Insert suspend fun insertTxns(l: List<Txn>)
     @Insert suspend fun insertCashes(l: List<CashEntry>)
+
+    // নোট (id আগে থেকেই দেওয়া থাকে, তাই REPLACE দিয়ে একই নোট বারবার সেভ করলে ডুপ্লিকেট হয় না)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertNote(n: Note): Long
+    @Query("DELETE FROM notes WHERE id = :id") suspend fun deleteNote(id: Long)
+    @Query("SELECT * FROM notes WHERE id = :id") suspend fun noteById(id: Long): Note?
+    @Query("SELECT * FROM notes ORDER BY pinned DESC, updatedAt DESC") fun notesFlow(): Flow<List<Note>>
+    @Query("SELECT * FROM notes ORDER BY id") suspend fun allNotes(): List<Note>
+    @Query("DELETE FROM notes") suspend fun clearNotes()
+    @Insert suspend fun insertNotes(l: List<Note>)
 }

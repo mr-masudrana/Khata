@@ -37,6 +37,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.example.khata.data.AppDatabase
+import com.example.khata.data.AppNotifications
 import com.example.khata.data.AutoBackup
 import com.example.khata.data.BackupManager
 import com.example.khata.data.PinStore
@@ -85,6 +86,11 @@ fun AppNav(nav: NavHostController, uid: String) {
     val cash by vm.todayCashState.collectAsStateWithLifecycle()
     val recent by vm.recentTxns.collectAsStateWithLifecycle()
     val alerts by vm.alerts.collectAsStateWithLifecycle()
+    // অটো ব্যাকআপ/অ্যাপ আপডেটের খবর (এই অ্যাকাউন্টের + সবার জন্য)
+    val allNotifs by AppNotifications.flow(appCtx).collectAsStateWithLifecycle()
+    val notifs = remember(allNotifs, uid) { allNotifs.filter { it.uid == null || it.uid == uid } }
+    val unreadNotifs = notifs.count { !it.read }
+    val notes by vm.notes.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -121,13 +127,15 @@ fun AppNav(nav: NavHostController, uid: String) {
                     onSeeTxns = { switchTab(nav, "txns") },
                     onSeeParties = { switchTab(nav, "parties") },
                     onOpenProfile = { nav.navigate("profile") },
-                    alertCount = alerts.size,
+                    alertCount = alerts.size + unreadNotifs,
                     onOpenAlerts = { nav.navigate("alerts") })
             }
 
             composable("alerts") {
-                AlertsScreen(alerts,
+                AlertsScreen(alerts, notifs,
                     onOpenParty = { nav.navigate("party/$it") },
+                    onOpenBackup = { nav.navigate("backup") },
+                    onClearNotifs = { AppNotifications.clearFor(appCtx, uid) },
                     onBack = { nav.popBackStack() })
             }
 
@@ -148,14 +156,41 @@ fun AppNav(nav: NavHostController, uid: String) {
 
             composable("more") {
                 MoreScreen(
+                    noteCount = notes.size,
+                    onNotes = { nav.navigate("notes") },
                     onProfile = { nav.navigate("profile") },
+                    onAbout = { nav.navigate("about") },
                     onBackup = { nav.navigate("backup") },
                     onSecurity = { nav.navigate("security") },
                     onData = { nav.navigate("data") },
                     onHistory = { nav.navigate("history") })
             }
-            composable("data") { DataScreen(onBack = { nav.popBackStack() }) }
-            composable("history") { HistoryScreen(onBack = { nav.popBackStack() }) }
+            composable("notes") {
+                NotesScreen(notes,
+                    onOpen = { nav.navigate("note/$it/false") },
+                    onNew = { checklist -> nav.navigate("note/-1/$checklist") },
+                    onBack = { nav.popBackStack() })
+            }
+            composable("note/{id}/{checklist}",
+                listOf(navArgument("id") { type = NavType.LongType }, navArgument("checklist") { type = NavType.BoolType })) {
+                val id = it.arguments!!.getLong("id")
+                val checklist = it.arguments?.getBoolean("checklist") ?: false
+                // নতুন নোটে id = -1; পুরনো নোট ডাটাবেস থেকে এনে তারপর এডিটর খুলি
+                var loaded by remember(id) { mutableStateOf(id < 0) }
+                var existing by remember(id) { mutableStateOf<com.example.khata.data.Note?>(null) }
+                LaunchedEffect(id) {
+                    if (id >= 0) { existing = vm.noteById(id); loaded = true }
+                }
+                if (loaded) {
+                    NoteEditorScreen(existing, checklist,
+                        onSave = { n -> vm.saveNote(n) },
+                        onDelete = { nid -> vm.deleteNote(nid) },
+                        onBack = { nav.popBackStack() })
+                }
+            }
+            composable("about") { AboutScreen(onBack = { nav.popBackStack() }) }
+            composable("data") { DataScreen(customers, suppliers, onBack = { nav.popBackStack() }) }
+            composable("history") { HistoryScreen(onBack = { nav.popBackStack() }, onOpenParty = { nav.navigate("party/$it") }) }
 
             composable("add/{supplier}", listOf(navArgument("supplier") { type = NavType.BoolType })) {
                 val supplier = it.arguments?.getBoolean("supplier") ?: false
@@ -186,7 +221,7 @@ fun AppNav(nav: NavHostController, uid: String) {
             }
 
             composable("backup") {
-                BackupScreen(customers, suppliers, onBack = { nav.popBackStack() })
+                BackupScreen(onBack = { nav.popBackStack() })
             }
 
             composable("security") {
@@ -207,7 +242,7 @@ private fun switchTab(nav: NavHostController, route: String) {
 
 /**
  * নতুন ফোনে/নতুন লগইনে: এই অ্যাকাউন্টের লোকাল হিসাব ফাঁকা কিন্তু ক্লাউডে ব্যাকআপ আছে — একবার জিজ্ঞেস করে।
- * (পুরনো পাসফ্রেজ-এনক্রিপ্টেড ব্যাকআপ এখানে আসে না; সেটা "রিপোর্ট ও ব্যাকআপ" পাতা থেকে ফেরাতে হয়।)
+ * (আগের পাসফ্রেজ-এনক্রিপ্টেড পুরনো ব্যাকআপ আর ফেরানো যায় না, তাই সেটার জন্য প্রম্পট আসে না।)
  */
 @Composable
 private fun RestorePrompt(uid: String) {

@@ -56,6 +56,19 @@ data class AuditEntry(
     val summary: String
 )
 
+// Google Keep-এর মতো নোট। চেকলিস্ট হলে body-র প্রতি লাইন "[ ] লেখা" বা "[x] লেখা"
+@Entity(tableName = "notes")
+data class Note(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String = "",
+    val body: String = "",
+    val isChecklist: Boolean = false,
+    val color: Int = 0,                // NoteColors-এর ইনডেক্স (০ = ডিফল্ট)
+    val pinned: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 data class PartyWithBalance(
     val id: Long,
     val name: String,

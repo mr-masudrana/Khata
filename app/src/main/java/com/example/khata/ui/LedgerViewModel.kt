@@ -42,16 +42,30 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         DueAlerts.compute(parties, txns)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // নোট (Google Keep-এর মতো)
+    val notes = dao.notesFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    suspend fun noteById(id: Long): Note? = dao.noteById(id)
+    fun saveNote(n: Note) = viewModelScope.launch { dao.upsertNote(n) }
+    fun deleteNote(id: Long) = viewModelScope.launch { dao.deleteNote(id) }
+
     fun party(id: Long) = dao.partyWithBalance(id)
     fun txns(id: Long) = dao.txnsFor(id)
 
     // ছবি থাকলে পার্টি আগে সংরক্ষণ হয়, ছবি ব্যাকগ্রাউন্ডে আপলোড হয়ে পরে যুক্ত হয় (অফলাইনে/ব্যর্থ হলেও পার্টি হারায় না)
     fun addParty(name: String, phone: String?, isSupplier: Boolean, photo: Uri? = null) = viewModelScope.launch {
-        val id = dao.insertParty(Party(name = name.trim(), phone = phone?.trim()?.ifBlank { null }, isSupplier = isSupplier))
+        val pName = name.trim(); val pPhone = phone?.trim()?.ifBlank { null }
+        val id = db.withTransaction {   // পার্টি আর ইতিহাস একসাথে
+            val newId = dao.insertParty(Party(name = pName, phone = pPhone, isSupplier = isSupplier))
+            dao.insertAudit(AuditEntry(action = "ADD", entity = "PARTY", partyId = newId, partyName = pName,
+                summary = "নতুন ${if (isSupplier) "সাপ্লায়ার" else "কাস্টমার"} যোগ করেছেন: $pName${pPhone?.let { " ($it)" } ?: ""}"))
+            newId
+        }
         if (photo != null) {
             val app = getApplication<Application>()
             try {
                 dao.updatePartyPhoto(id, Cloudinary.upload(app, photo, "parties"))
+                log("EDIT", "PARTY", id, pName, "ছবি যুক্ত করেছেন")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -62,8 +76,18 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ইতিহাসে এক লাইন (action: ADD | EDIT | DELETE | IMPORT; entity: TXN | PARTY | CASH | DATA)
+    private suspend fun log(action: String, entity: String, partyId: Long?, partyName: String, summary: String) {
+        dao.insertAudit(AuditEntry(action = action, entity = entity, partyId = partyId, partyName = partyName, summary = summary))
+    }
+
     fun addTxn(partyId: Long, type: TxType, amount: Long, note: String?, date: Long) = viewModelScope.launch {
-        dao.insertTxn(Txn(partyId = partyId, type = type, amount = amount, note = note?.trim()?.ifBlank { null }, date = date))
+        val t = Txn(partyId = partyId, type = type, amount = amount, note = note?.trim()?.ifBlank { null }, date = date)
+        db.withTransaction {
+            val name = dao.partyById(partyId)?.name ?: ""
+            dao.insertTxn(t)
+            log("ADD", "TXN", partyId, name, "নতুন লেনদেন: ${describe(t)}")
+        }
     }
 
     private fun describe(t: Txn): String {
@@ -106,8 +130,32 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
-    fun updatePartyPhoto(id: Long, url: String?) = viewModelScope.launch { dao.updatePartyPhoto(id, url) }
-    fun setPromise(id: Long, ts: Long?) = viewModelScope.launch { dao.updatePartyPromise(id, ts) }
+    fun updatePartyPhoto(id: Long, url: String?) = viewModelScope.launch {
+        db.withTransaction {
+            val p = dao.partyById(id)
+            dao.updatePartyPhoto(id, url)
+            if (p != null && p.photoUrl != url) {
+                log("EDIT", "PARTY", id, p.name, when {
+                    url == null -> "ছবি সরিয়েছেন"
+                    p.photoUrl == null -> "ছবি যুক্ত করেছেন"
+                    else -> "ছবি বদলেছেন"
+                })
+            }
+        }
+    }
+
+    fun setPromise(id: Long, ts: Long?) = viewModelScope.launch {
+        db.withTransaction {
+            val p = dao.partyById(id)
+            dao.updatePartyPromise(id, ts)
+            if (p != null && p.promiseDate != ts) {
+                val fmt = SimpleDateFormat("d MMM yyyy", Locale("bn"))
+                log("EDIT", "PARTY", id, p.name,
+                    if (ts == null) "প্রতিশ্রুত পরিশোধের তারিখ মুছেছেন"
+                    else "প্রতিশ্রুত পরিশোধের তারিখ ঠিক করেছেন: ${fmt.format(Date(ts))}")
+            }
+        }
+    }
 
     fun deleteParty(id: Long) = viewModelScope.launch {
         db.withTransaction {
@@ -137,7 +185,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     }.flatMapLatest { start -> dao.cashBetween(start, dayStart(1) - 1) }
 
     fun addCash(isSale: Boolean, amount: Long, note: String?) = viewModelScope.launch {
-        dao.insertCash(CashEntry(isSale = isSale, amount = amount, note = note?.trim()?.ifBlank { null }))
+        val c = CashEntry(isSale = isSale, amount = amount, note = note?.trim()?.ifBlank { null })
+        db.withTransaction {
+            dao.insertCash(c)
+            log("ADD", "CASH", null, "", "ক্যাশবক্সে ${if (isSale) "বিক্রি" else "খরচ"} যোগ করেছেন: ${amount.taka()}" + (c.note?.let { ", নোট: $it" } ?: ""))
+        }
     }
 
     // হোম ও লেনদেন ট্যাব একই প্রবাহ ব্যবহার করে

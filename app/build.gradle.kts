@@ -16,6 +16,11 @@ val tagName: String? = System.getenv("GITHUB_REF_NAME")
 fun cfg(name: String): String =
     (System.getenv(name) ?: (project.findProperty(name) as String?) ?: "").filter { it.isLetterOrDigit() || it == '-' || it == '_' }
 
+// আপডেট-খোঁজার জন্য GitHub রিপোজিটরি ("মালিক/রিপো")। GitHub Actions-এ GITHUB_REPOSITORY নিজে সেট থাকে;
+// লোকালে gradle.properties-এ GITHUB_REPO=মালিক/রিপো দিলে চলবে। ফাঁকা থাকলে আপডেট-চেক বন্ধ থাকে।
+val githubRepo: String = (System.getenv("GITHUB_REPOSITORY") ?: (project.findProperty("GITHUB_REPO") as String?) ?: "")
+    .filter { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' || it == '/' }
+
 android {
     namespace = "com.example.khata"
     compileSdk = 35
@@ -27,6 +32,7 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()   // প্রতি বিল্ডে বাড়ে, তাই আপডেট ইনস্টল হয়
         versionName = tagName ?: "1.0"
         buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"${cfg("CLOUDINARY_CLOUD_NAME")}\"")
+        buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
         buildConfigField("String", "CLOUDINARY_UPLOAD_PRESET", "\"${cfg("CLOUDINARY_UPLOAD_PRESET")}\"")
     }
 

@@ -51,6 +51,8 @@ class MainActivity : FragmentActivity() {
         Account.refresh()
         Thread { runCatching { cleanOldExports(applicationContext) } }.start()   // পুরনো এক্সপোর্ট/PDF মুছে ফেলা
         PromiseReminder.schedule(applicationContext)   // প্রতিশ্রুত তারিখের দৈনিক রিমাইন্ডার
+        com.example.khata.data.UpdateChecker.schedule(applicationContext)   // নতুন সংস্করণের নোটিফিকেশন
+        Thread { runCatching { com.example.khata.data.AppNotifications.onAppStart(applicationContext) } }.start()   // অ্যাপ আপডেট হয়ে থাকলে খবর
         FirebaseAuth.getInstance().addAuthStateListener(authListener)
         // স্ক্রিন ঘোরানো/ডার্ক মোড বদলের মতো কনফিগ-বদলে আনলক অবস্থা ধরে রাখা হয়।
         // নতুন চালু বা প্রসেস মরে যাওয়ার পর (savedInstanceState-এ true থাকে) লক থাকে।

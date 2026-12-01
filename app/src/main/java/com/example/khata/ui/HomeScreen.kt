@@ -82,18 +82,17 @@ fun HomeScreen(
         item {
             ScreenHeader(
                 title = "${greeting()}, ${Account.shownName().substringBefore(' ')}",
-                subtitle = dateText
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onOpenAlerts) {
-                        BadgedBox(badge = {
-                            if (alertCount > 0) Badge { Text(if (alertCount > 99) "৯৯+" else alertCount.toLong().bn()) }
-                        }) { Icon(Icons.Default.Notifications, contentDescription = "নোটিফিকেশন") }
-                    }
-                    Spacer(Modifier.width(4.dp))
+                subtitle = dateText,
+                leading = {
                     Box(Modifier.clip(CircleShape).clickable(onClick = onOpenProfile)) {
                         Avatar(Account.shownName(), 46.dp, Account.photoUrl)
                     }
+                }
+            ) {
+                IconButton(onClick = onOpenAlerts) {
+                    BadgedBox(badge = {
+                        if (alertCount > 0) Badge { Text(if (alertCount > 99) "৯৯+" else alertCount.toLong().bn()) }
+                    }) { Icon(Icons.Default.Notifications, contentDescription = "নোটিফিকেশন") }
                 }
             }
         }

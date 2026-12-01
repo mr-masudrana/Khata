@@ -115,11 +115,20 @@ fun rememberPhotoPicker(onPicked: (Uri) -> Unit): () -> Unit {
 }
 
 @Composable
-fun ScreenHeader(title: String, subtitle: String? = null, trailing: @Composable () -> Unit = {}) {
+fun ScreenHeader(
+    title: String,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: @Composable () -> Unit = {}
+) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -24,7 +24,7 @@ object BackupManager {
     private const val MAX_CHUNKS = 30          // একটি ব্যাচে ১০MB সীমা এড়াতে
     private const val TIMEOUT_MS = 30_000L
 
-    private class Snapshot(val parties: List<Party>, val txns: List<Txn>, val cash: List<CashEntry>, val audit: List<AuditEntry>?)
+    private class Snapshot(val parties: List<Party>, val txns: List<Txn>, val cash: List<CashEntry>, val audit: List<AuditEntry>?, val notes: List<Note>? = null)
 
     private fun uid() = FirebaseAuth.getInstance().currentUser?.uid ?: error("আগে লগইন করুন")
     private fun doc() = FirebaseFirestore.getInstance().collection("backups").document(uid())
@@ -36,7 +36,7 @@ object BackupManager {
 
     suspend fun export(db: AppDatabase): String {
         val d = db.dao()
-        val parties = d.allParties(); val txns = d.allTxns(); val cash = d.allCash(); val audit = d.allAudit()
+        val parties = d.allParties(); val txns = d.allTxns(); val cash = d.allCash(); val audit = d.allAudit(); val notes = d.allNotes()
         return withContext(Dispatchers.Default) {
             val root = JSONObject().put("version", 1)
             root.put("parties", JSONArray().also { a -> parties.forEach {
@@ -53,6 +53,10 @@ object BackupManager {
             root.put("audit", JSONArray().also { a -> audit.forEach {
                 a.put(JSONObject().put("id", it.id).put("ts", it.ts).put("action", it.action).put("entity", it.entity)
                     .put("partyId", it.partyId ?: JSONObject.NULL).put("partyName", it.partyName).put("summary", it.summary)) } })
+            root.put("notes", JSONArray().also { a -> notes.forEach {
+                a.put(JSONObject().put("id", it.id).put("title", it.title).put("body", it.body)
+                    .put("isChecklist", it.isChecklist).put("color", it.color).put("pinned", it.pinned)
+                    .put("createdAt", it.createdAt).put("updatedAt", it.updatedAt)) } })
             root.toString()
         }
     }
@@ -73,7 +77,11 @@ object BackupManager {
         val audit = if (root.has("audit")) root.getJSONArray("audit").let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
             AuditEntry(it.getLong("id"), it.getLong("ts"), it.getString("action"), it.getString("entity"),
                 if (it.isNull("partyId")) null else it.getLong("partyId"), it.getString("partyName"), it.getString("summary")) } else null
-        return Snapshot(parties, txns, cash, audit)
+        // পুরনো ব্যাকআপে "notes" নেই — তখন null (রিস্টোরে বর্তমান নোট অক্ষত থাকে)
+        val notes = if (root.has("notes")) root.getJSONArray("notes").let { a -> List(a.length()) { a.getJSONObject(it) } }.map {
+            Note(it.getLong("id"), it.getString("title"), it.getString("body"), it.getBoolean("isChecklist"),
+                it.getInt("color"), it.getBoolean("pinned"), it.getLong("createdAt"), it.getLong("updatedAt")) } else null
+        return Snapshot(parties, txns, cash, audit, notes)
     }
 
     suspend fun restore(db: AppDatabase, json: String) {
@@ -83,15 +91,14 @@ object BackupManager {
             d.clearTxns(); d.clearParties(); d.clearCash()
             d.insertParties(s.parties); d.insertTxns(s.txns); d.insertCashes(s.cash)
             if (s.audit != null) { d.clearAudit(); d.insertAudits(s.audit) }
+            if (s.notes != null) { d.clearNotes(); d.insertNotes(s.notes) }
         }
     }
-
-    /** পুরনো পাসফ্রেজ-এনক্রিপ্টেড ব্যাকআপ ফেরাতে পুরনো পাসফ্রেজ লাগে */
-    class NeedsPassphrase : Exception("এটি আগের পাসফ্রেজ দিয়ে তালাবদ্ধ পুরনো ব্যাকআপ। নিচে আগের পাসফ্রেজ লিখে আবার চেষ্টা করুন")
 
     class Head(val updatedAt: Long?, val legacyEncrypted: Boolean)
 
     private const val PLAIN_PREFIX = "z1:"
+    private const val LEGACY_ENCRYPTED_PREFIX = "v1:"   // আগের পাসফ্রেজ-এনক্রিপ্টেড ব্যাকআপ — পাসফ্রেজ ব্যবস্থা বাদ, তাই আর ফেরানো যায় না
 
     // GZIP + Base64: ছোট হয়, ASCII থাকে (Firestore-এর আকার-সীমা নিরাপদ)
     private fun pack(json: String): String {
@@ -134,8 +141,7 @@ object BackupManager {
         }
     }
 
-    /** oldPass: শুধু আগের (পাসফ্রেজ-এনক্রিপ্টেড) ব্যাকআপ ফেরাতে লাগে */
-    suspend fun download(db: AppDatabase, oldPass: CharArray? = null) {
+    suspend fun download(db: AppDatabase) {
         val doc = doc()
         val data = net {
             val head = doc.get(Source.SERVER).await()
@@ -145,15 +151,11 @@ object BackupManager {
             check(chunks.size() == count) { "ব্যাকআপ অসম্পূর্ণ" }
             chunks.documents.joinToString("") { it.getString("data") ?: error("ব্যাকআপ নষ্ট") }
         }
+        if (data.startsWith(LEGACY_ENCRYPTED_PREFIX)) {
+            error("এটি আগের পাসফ্রেজ-দেওয়া পুরনো ব্যাকআপ। পাসফ্রেজ ব্যবস্থা বাদ দেওয়ায় এটি আর ফেরানো যায় না — নতুন ব্যাকআপ নিন")
+        }
         val json = withContext(Dispatchers.Default) {
-            when {
-                BackupCrypto.isEncrypted(data) -> {
-                    if (oldPass == null || oldPass.isEmpty()) throw NeedsPassphrase()
-                    BackupCrypto.decrypt(data, oldPass)
-                }
-                data.startsWith(PLAIN_PREFIX) -> unpack(data)
-                else -> data   // সবচেয়ে পুরনো সরল JSON ব্যাকআপ
-            }
+            if (data.startsWith(PLAIN_PREFIX)) unpack(data) else data   // সবচেয়ে পুরনো সরল JSON ব্যাকআপ
         }
         restore(db, json)
     }

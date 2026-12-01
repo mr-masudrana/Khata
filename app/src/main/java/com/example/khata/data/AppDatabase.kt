@@ -16,7 +16,7 @@ class Converters {
 }
 
 // স্কিমা বদলালে version বাড়িয়ে Migration লিখুন (fallbackToDestructiveMigration দেবেন না — হিসাব মুছে যাবে)
-@Database(entities = [Party::class, Txn::class, CashEntry::class, AuditEntry::class], version = 4, exportSchema = true)
+@Database(entities = [Party::class, Txn::class, CashEntry::class, AuditEntry::class, Note::class], version = 5, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): LedgerDao
@@ -50,6 +50,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // v4 → v5: নোটের টেবিল (পুরনো হিসাব অক্ষত থাকে)
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`title` TEXT NOT NULL, `body` TEXT NOT NULL, `isChecklist` INTEGER NOT NULL, `color` INTEGER NOT NULL, " +
+                    "`pinned` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+            }
+        }
+
         /** বন্ধ/মোছার পর বাড়ে — ViewModel-এর কী-তে মিশিয়ে পুরনো (বন্ধ) ডাটাবেসের ViewModel এড়ানো হয় */
         @Volatile var generation: Int = 0
             private set
@@ -71,7 +80,7 @@ abstract class AppDatabase : RoomDatabase() {
             val name = fileName(uid)
             claimLegacy(app, name)
             val db = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .openHelperFactory(SupportOpenHelperFactory(DbKey.passphrase(app)))
                 .build()
             migratePlainIfAny(app, db)
@@ -122,7 +131,7 @@ abstract class AppDatabase : RoomDatabase() {
         private fun migratePlainIfAny(app: Context, enc: AppDatabase) {
             if (!app.getDatabasePath(PLAIN_NAME).exists()) return
             runBlocking(Dispatchers.IO) {
-                val plain = Room.databaseBuilder(app, AppDatabase::class.java, PLAIN_NAME).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+                val plain = Room.databaseBuilder(app, AppDatabase::class.java, PLAIN_NAME).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
                 try {
                     val s = plain.dao()
                     val parties = s.allParties(); val txns = s.allTxns(); val cash = s.allCash()

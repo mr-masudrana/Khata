@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.example.khata.data.PartyWithBalance
 import com.example.khata.data.AppDatabase
 import com.example.khata.data.DataExport
 import com.example.khata.data.DataImport
@@ -54,10 +55,10 @@ private fun exportFile(ctx: Context, base: String, ext: String, bytes: ByteArray
     return File(dir, "${base}_$stamp.$ext").also { it.writeBytes(bytes) }
 }
 
-/** Excel/CSV এক্সপোর্ট ও ইমপোর্ট */
+/** PDF রিপোর্ট এবং Excel/CSV এক্সপোর্ট ও ইমপোর্ট */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DataScreen(onBack: () -> Unit) {
+fun DataScreen(customers: List<PartyWithBalance>, suppliers: List<PartyWithBalance>, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember { AppDatabase.get(ctx) }
@@ -103,7 +104,7 @@ fun DataScreen(onBack: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Excel / CSV") },
+                title = { Text("PDF / Excel / CSV") },
                 navigationIcon = { BackButton(onBack) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
@@ -117,6 +118,31 @@ fun DataScreen(onBack: () -> Unit) {
             msg?.let {
                 Text(it, color = if (msgIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodyMedium)
+            }
+
+            // ---- PDF রিপোর্ট ----
+            KCard {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("PDF রিপোর্ট", style = MaterialTheme.typography.titleMedium)
+                    Button(
+                        enabled = !busy, shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        onClick = {
+                            scope.launch {
+                                busy = true; msg = null
+                                try {
+                                    // PDF তৈরি মেইন থ্রেডের বাইরে
+                                    val f = withContext(Dispatchers.IO) { PdfReport.summary(ctx, customers, suppliers) }
+                                    PdfReport.share(ctx, f)
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { fail(e) }
+                                finally { busy = false }
+                            }
+                        }
+                    ) { Text("সব হিসাবের PDF") }
+                    Text("একজনের আলাদা বিবরণ পেতে তার পাতায় গিয়ে উপরের শেয়ার আইকন চাপুন।",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
 
             // ---- এক্সপোর্ট ----

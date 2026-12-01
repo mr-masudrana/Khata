@@ -1,7 +1,6 @@
 package com.example.khata.ui
 
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Share
@@ -26,14 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.khata.data.Account
-import com.example.khata.data.GoogleAuth
-import kotlinx.coroutines.launch
 
 @Composable
-fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Unit, onData: () -> Unit = {}, onHistory: () -> Unit = {}) {
+fun MoreScreen(noteCount: Int = 0, onNotes: () -> Unit = {}, onProfile: () -> Unit, onAbout: () -> Unit = {}, onBackup: () -> Unit, onSecurity: () -> Unit, onData: () -> Unit = {}, onHistory: () -> Unit = {}) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var confirmLogout by remember { mutableStateOf(false) }
     val version = remember {
         try {
             @Suppress("DEPRECATION")
@@ -44,23 +41,7 @@ fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Un
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader("আরও")
 
-        // অ্যাপ পরিচিতি কার্ড
-        KCard(Modifier.padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center
-                ) { Text("খ", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 24.sp) }
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text("খাতা", style = MaterialTheme.typography.titleLarge)
-                    Text("আপনার বাকির হিসাব, নিরাপদে", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(4.dp))
         Text("অ্যাকাউন্ট", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
         KCard(Modifier.padding(horizontal = 16.dp), onClick = onProfile) {
@@ -73,27 +54,28 @@ fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Un
                     Text(Account.email ?: "", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text("প্রোফাইল দেখুন/বদলান", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary)
-                }
-                TextButton(onClick = { confirmLogout = true }) {
-                    BtnIcon(Icons.AutoMirrored.Filled.Logout, Red)
-                    Text("লগআউট", color = Red)
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text("ডাটা ও নিরাপত্তা", style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
-        KCard(Modifier.padding(horizontal = 16.dp)) {
-            MoreRow(Icons.Default.Backup, "রিপোর্ট ও ব্যাকআপ", "PDF রিপোর্ট, ক্লাউড ব্যাকআপ ও রিস্টোর", onBackup)
-            RowDivider()
-            MoreRow(Icons.Default.TableChart, "Excel / CSV", "এক্সপোর্ট ও ইমপোর্ট", onData)
-            RowDivider()
-            MoreRow(Icons.Default.History, "পরিবর্তনের ইতিহাস", "কোন লেনদেন কখন বদলেছে বা মুছেছে", onHistory)
-            RowDivider()
-            MoreRow(Icons.Default.Lock, "নিরাপত্তা", "পিন ও ফিঙ্গারপ্রিন্ট লক", onSecurity)
+        // কার্ড-গ্রিড: এক লাইনে দুটি
+        val tiles = listOf(
+            MoreTileData(Icons.Default.Lightbulb, "নোট",
+                if (noteCount > 0) "${noteCount.toLong().bn()} টি নোট" else "আইডিয়া ও চেকলিস্ট", onNotes),
+            MoreTileData(Icons.Default.Lock, "নিরাপত্তা", "পিন ও ফিঙ্গারপ্রিন্ট লক", onSecurity),
+            MoreTileData(Icons.Default.Backup, "ব্যাকআপ", "ক্লাউড ব্যাকআপ ও রিস্টোর", onBackup),
+            MoreTileData(Icons.Default.TableChart, "PDF / Excel / CSV", "রিপোর্ট, এক্সপোর্ট ও ইমপোর্ট", onData),
+            MoreTileData(Icons.Default.History, "পরিবর্তনের ইতিহাস", "নতুন, বদল ও মোছার লগ", onHistory),
+            MoreTileData(Icons.Default.Info, "অ্যাপ সম্পর্কে", "ডেভেলপার, সংস্করণ ও আপডেট", onAbout)
+        )
+        Spacer(Modifier.height(20.dp))
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            tiles.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { t -> MoreTile(t, Modifier.weight(1f).fillMaxHeight()) }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))   // বেজোড় হলে ফাঁকা ঘর
+                }
+            }
         }
 
         Spacer(Modifier.height(24.dp))
@@ -106,38 +88,22 @@ fun MoreScreen(onProfile: () -> Unit, onBackup: () -> Unit, onSecurity: () -> Un
         }
         Spacer(Modifier.height(24.dp))
     }
-
-    if (confirmLogout) {
-        AlertDialog(
-            onDismissRequest = { confirmLogout = false },
-            title = { Text("লগআউট করবেন?") },
-            text = { Text("আবার লগইন না করা পর্যন্ত অ্যাপ ব্যবহার করা যাবে না। এই ফোনের হিসাব মুছবে না।") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmLogout = false
-                    scope.launch { runCatching { GoogleAuth.signOut(ctx) } }
-                }) { Text("লগআউট", color = Red) }
-            },
-            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("বাতিল") } }
-        )
-    }
 }
 
+private class MoreTileData(val icon: ImageVector, val title: String, val subtitle: String, val onClick: () -> Unit)
+
 @Composable
-private fun MoreRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun MoreTile(t: MoreTileData, modifier: Modifier) {
+    KCard(modifier, onClick = t.onClick) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Box(
+                Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) { Icon(t.icon, null, tint = MaterialTheme.colorScheme.primary) }
+            Spacer(Modifier.height(12.dp))
+            Text(t.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(t.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

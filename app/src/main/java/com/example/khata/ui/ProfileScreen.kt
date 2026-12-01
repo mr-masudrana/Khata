@@ -6,7 +6,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.khata.data.Account
 import com.example.khata.data.Cloudinary
+import com.example.khata.data.GoogleAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -29,7 +32,10 @@ import kotlinx.coroutines.launch
 fun ProfileScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var nameField by remember { mutableStateOf(Account.name ?: "") }
+    var menuOpen by remember { mutableStateOf(false) }
+    var editingName by remember { mutableStateOf(false) }
+    var nameField by remember { mutableStateOf("") }
+    var confirmLogout by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
@@ -61,6 +67,41 @@ fun ProfileScreen(onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("প্রোফাইল") },
                 navigationIcon = { BackButton(onBack) },
+                actions = {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "আরও অপশন")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("নাম পরিবর্তন") },
+                                leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                enabled = !busy,
+                                onClick = { menuOpen = false; nameField = Account.name ?: Account.shownName(); editingName = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("ছবি পরিবর্তন") },
+                                leadingIcon = { Icon(Icons.Default.CameraAlt, null) },
+                                enabled = !busy,
+                                onClick = { menuOpen = false; pick() }
+                            )
+                            if (!Account.photoUrl.isNullOrBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text("ছবি সরান", color = Red) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = Red) },
+                                    enabled = !busy,
+                                    onClick = { menuOpen = false; run("ছবি সরানো হয়েছে") { Account.updatePhoto(null) } }
+                                )
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("লগআউট", color = Red) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = Red) },
+                                onClick = { menuOpen = false; confirmLogout = true }
+                            )
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         }
@@ -91,38 +132,17 @@ fun ProfileScreen(onBack: () -> Unit) {
                 Text("ছবি বড় করে দেখতে ট্যাপ করুন", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = pick, enabled = !busy, shape = MaterialTheme.shapes.medium) { BtnIcon(Icons.Default.CameraAlt); Text("ছবি বদলান") }
-                if (Account.photoUrl != null) {
-                    TextButton(enabled = !busy, onClick = { run("ছবি সরানো হয়েছে") { Account.updatePhoto(null) } }) {
-                        BtnIcon(Icons.Default.Delete, Red)
-                        Text("ছবি সরান", color = Red)
-                    }
-                }
-            }
             if (!Cloudinary.configured) {
                 Text("ছবি আপলোড এখনো সেটআপ করা হয়নি (README দেখুন)।",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center)
             }
 
-            Spacer(Modifier.height(4.dp))
-            OutlinedTextField(
-                value = nameField, onValueChange = { nameField = it },
-                label = { Text("নাম") }, singleLine = true,
-                shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = Account.email ?: "", onValueChange = {},
-                label = { Text("ইমেইল") }, singleLine = true, enabled = false,
-                shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = { run("নাম হালনাগাদ হয়েছে") { Account.updateName(nameField) } },
-                enabled = !busy && nameField.isNotBlank() && nameField.trim() != Account.name,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) { BtnIcon(Icons.Default.Save); Text("নাম সংরক্ষণ করুন", fontWeight = FontWeight.Bold) }
+            Text(Account.shownName(), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Account.email?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
 
             msg?.let {
                 Text(it, textAlign = TextAlign.Center,
@@ -134,5 +154,45 @@ fun ProfileScreen(onBack: () -> Unit) {
                 textAlign = TextAlign.Center
             )
         }
+    }
+
+    if (editingName) {
+        AlertDialog(
+            onDismissRequest = { editingName = false },
+            title = { Text("নাম পরিবর্তন") },
+            text = {
+                OutlinedTextField(
+                    value = nameField, onValueChange = { nameField = it },
+                    label = { Text("নাম") }, singleLine = true,
+                    shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = nameField.isNotBlank() && nameField.trim() != Account.name,
+                    onClick = {
+                        editingName = false
+                        val n = nameField
+                        run("নাম হালনাগাদ হয়েছে") { Account.updateName(n) }
+                    }
+                ) { Text("সংরক্ষণ") }
+            },
+            dismissButton = { TextButton(onClick = { editingName = false }) { Text("বাতিল") } }
+        )
+    }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("লগআউট করবেন?") },
+            text = { Text("আবার লগইন না করা পর্যন্ত অ্যাপ ব্যবহার করা যাবে না। এই ফোনের হিসাব মুছবে না।") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogout = false
+                    scope.launch { runCatching { GoogleAuth.signOut(ctx) } }
+                }) { Text("লগআউট", color = Red) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("বাতিল") } }
+        )
     }
 }
